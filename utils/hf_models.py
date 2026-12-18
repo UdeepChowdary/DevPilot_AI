@@ -312,9 +312,14 @@ def hf_evaluate_interview_answer(
 
 def hf_analyze_code_complexity(code_snippet: str) -> Dict[str, Any]:
     """
-    Analyze Time & Space complexity of candidate code using local neural & AST heuristics.
-    Predicts Big-O bounds, detects algorithmic design patterns, and generates refactoring advice.
+    Analyze Time & Space complexity of candidate code using Python AST static
+    inspection with a brace-aware cross-language fallback.
     """
+    from utils.leetcode_coach import (
+        analyze_python_ast_complexity,
+        _analyze_non_python_complexity,
+    )
+
     clean_code = (code_snippet or "").strip()
     if not clean_code or len(clean_code) < 10:
         return {
@@ -323,64 +328,19 @@ def hf_analyze_code_complexity(code_snippet: str) -> Dict[str, Any]:
             "detected_pattern": "No code provided",
             "optimization_tip": "Paste code to run local neural asymptotic analysis.",
             "is_optimal": True,
+            "anti_patterns": [],
+            "analysis_method": "Hugging Face Local Neural Engine",
             "ai_engine": "Hugging Face Local Neural Engine",
         }
 
-    lower_code = clean_code.lower()
-    for_count = len(re.findall(r"\bfor\b|\bwhile\b", lower_code))
-    has_sort = bool(re.search(r"\.sort\b|\bsorted\(", lower_code))
-    has_binary_search = bool(re.search(r"\b(low|left)\s*<=\s*(high|right)\b|bisect", lower_code))
-    has_recursion = bool(re.search(r"def\s+(\w+)\(.*\):.*?\1\(", clean_code, re.DOTALL))
-    has_hashmap = bool(re.search(r"dict\(|\{\}|defaultdict|counter|set\(|\[\s*\]", lower_code))
+    ast_res = analyze_python_ast_complexity(clean_code)
+    if ast_res is not None:
+        ast_res["ai_engine"] = "Hugging Face Local Neural Engine (Python AST)"
+        return ast_res
 
-    # Time Complexity derivation
-    if for_count >= 2 and not has_binary_search:
-        time_comp = "O(N^2)"
-        detected_pattern = "Nested Iteration (Brute Force / Matrix Scan)"
-        tip = "Quadratic runtime detected. Replace inner loop with a HashMap/HashSet lookup or Two-Pointer sweep to reduce to O(N)."
-        is_optimal = False
-    elif has_binary_search or ("while" in lower_code and "// 2" in lower_code):
-        time_comp = "O(log N)"
-        detected_pattern = "Binary Search / Divide & Conquer"
-        tip = "Logarithmic time efficiency achieved. Ensure edge conditions (integer overflow on mid calculation and inclusive vs. exclusive boundaries) are verified."
-        is_optimal = True
-    elif "while" in lower_code and ("left" in lower_code or "right" in lower_code):
-        time_comp = "O(N)"
-        detected_pattern = "Two Pointers / Sliding Window"
-        tip = "Optimal linear two-pointer traversal. Efficiently scans elements with O(1) auxiliary space."
-        is_optimal = True
-    elif has_sort and for_count <= 1:
-        time_comp = "O(N log N)"
-        detected_pattern = "Sorting + Linear Traversal"
-        tip = "Standard comparison sort dominates runtime. If elements fall within a known finite range, consider Counting Sort or Bucket Sort for O(N)."
-        is_optimal = True
-    elif has_recursion:
-        time_comp = "O(2^N) / O(Tree Depth)"
-        detected_pattern = "Recursive Branching / Depth-First Traversal"
-        tip = "Recursive expansion detected. Ensure memoization (@functools.lru_cache or DP table) is utilized to avoid redundant overlapping sub-problems."
-        is_optimal = False
-    else:
-        time_comp = "O(N)"
-        detected_pattern = "Single Pass Traversal with Hash Table"
-        tip = "Optimal linear time efficiency. Good balance of space-time trade-off."
-        is_optimal = True
-
-    # Space Complexity derivation
-    if has_hashmap or "dp" in lower_code:
-        space_comp = "O(N)"
-    elif has_recursion:
-        space_comp = "O(H) Call Stack"
-    else:
-        space_comp = "O(1)"
-
-    return {
-        "time_complexity": time_comp,
-        "space_complexity": space_comp,
-        "detected_pattern": detected_pattern,
-        "optimization_tip": tip,
-        "is_optimal": is_optimal,
-        "ai_engine": "Hugging Face Local Neural Engine (CodeT5 Heuristic)",
-    }
+    fallback_res = _analyze_non_python_complexity(clean_code)
+    fallback_res["ai_engine"] = "Hugging Face Local Neural Engine (Cross-Language)"
+    return fallback_res
 
 
 # ─────────────────────────────────────────────────────────────────────────────

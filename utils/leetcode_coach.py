@@ -5,10 +5,12 @@ evaluates coverage across 8 core algorithmic pillars, computes a 0–100 Algorit
 diagnoses weak patterns and blind spots, generates targeted weekly roadmaps, and analyzes code complexity.
 """
 
+import ast
 import os
 import re
 import json
 import logging
+import textwrap
 from collections import Counter
 from datetime import datetime, timezone
 from typing import Dict, List, Any, Optional
@@ -582,6 +584,385 @@ def generate_practice_roadmap(
 
 # ─── 4. Algorithmic Complexity & Optimization Analyzer ────────────────────────
 
+class _PythonComplexityVisitor(ast.NodeVisitor):
+    """AST visitor measuring true loop nesting, recursion/memoization, sorting, and anti-patterns."""
+
+    def __init__(self) -> None:
+        self.loop_depth = 0
+        self.max_loop_depth = 0
+        self.sort_depths: List[int] = []
+        self.heap_depths: List[int] = []
+        self.has_halving = False
+        self.has_two_pointer = False
+        self.has_linear_container = False
+        self.has_2d_container = False
+        self.anti_patterns: List[str] = []
+        self._anti_seen: set = set()
+        self._fn_stack: List[Dict[str, Any]] = []
+        self.recursive_functions: List[Dict[str, Any]] = []
+        self._list_vars: set = set()
+        self._str_vars: set = set()
+
+    def _add_anti_pattern(self, msg: str) -> None:
+        if msg not in self._anti_seen:
+            self._anti_seen.add(msg)
+            self.anti_patterns.append(msg)
+
+    def _enter_loop(self, node: ast.AST) -> None:
+        self.loop_depth += 1
+        if self.loop_depth > self.max_loop_depth:
+            self.max_loop_depth = self.loop_depth
+        self.generic_visit(node)
+        self.loop_depth -= 1
+
+    def visit_For(self, node: ast.For) -> None:
+        self._enter_loop(node)
+
+    def visit_AsyncFor(self, node: ast.AsyncFor) -> None:
+        self._enter_loop(node)
+
+    def visit_While(self, node: ast.While) -> None:
+        # Check for two-pointer condition e.g. left < right / l <= r
+        if isinstance(node.test, ast.Compare) and isinstance(node.test.left, ast.Name):
+            if any(isinstance(c, ast.Name) for c in node.test.comparators):
+                lhs = node.test.left.id.lower()
+                rhs = next((c.id.lower() for c in node.test.comparators if isinstance(c, ast.Name)), "")
+                if any(k in lhs for k in ("left", "low", "start", "l", "i")) and any(
+                    k in rhs for k in ("right", "high", "end", "r", "j")
+                ):
+                    self.has_two_pointer = True
+
+        # Check for halving inside while body (e.g. // 2 or >> 1)
+        for child in ast.walk(node):
+            if isinstance(child, ast.BinOp) and isinstance(child.op, (ast.FloorDiv, ast.RShift)):
+                if isinstance(child.right, ast.Constant) and child.right.value in (2, 1):
+                    self.has_halving = True
+
+        self._enter_loop(node)
+
+    def _visit_comprehension(self, node: ast.AST, generators: List[ast.comprehension]) -> None:
+        depth_added = max(len(generators), 1)
+        self.loop_depth += depth_added
+        if self.loop_depth > self.max_loop_depth:
+            self.max_loop_depth = self.loop_depth
+        if isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp)):
+            self.has_linear_container = True
+            if isinstance(getattr(node, "elt", None), ast.ListComp):
+                self.has_2d_container = True
+        self.generic_visit(node)
+        self.loop_depth -= depth_added
+
+    def visit_ListComp(self, node: ast.ListComp) -> None:
+        self._visit_comprehension(node, node.generators)
+
+    def visit_SetComp(self, node: ast.SetComp) -> None:
+        self._visit_comprehension(node, node.generators)
+
+    def visit_DictComp(self, node: ast.DictComp) -> None:
+        self._visit_comprehension(node, node.generators)
+
+    def visit_GeneratorExp(self, node: ast.GeneratorExp) -> None:
+        self._visit_comprehension(node, node.generators)
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        self._visit_func(node)
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+        self._visit_func(node)
+
+    def _visit_func(self, node: ast.AST) -> None:
+        dec_names = " ".join(ast.unparse(d).lower() for d in getattr(node, "decorator_list", []))
+        has_decorator_memo = any(tok in dec_names for tok in ("lru_cache", "cache", "memo"))
+        has_memo_dict = False
+
+        # Track list/str parameter names conservatively
+        for arg in getattr(node, "args", ast.arguments()).args:
+            if arg.arg.lower() in ("nums", "arr", "items", "groups", "words", "lists", "res"):
+                self._list_vars.add(arg.arg)
+
+        # Heuristic memo-dict check inside recursive body
+        body_names = {n.id.lower() for n in ast.walk(node) if isinstance(n, ast.Name)}
+        has_subscript_check = any(isinstance(n, ast.Subscript) for n in ast.walk(node))
+        if has_subscript_check and any(m in body_names for m in ("memo", "cache", "dp", "seen")):
+            has_memo_dict = True
+
+        fn_ctx = {
+            "name": node.name,
+            "self_calls": 0,
+            "has_memo": has_decorator_memo or has_memo_dict,
+        }
+        self._fn_stack.append(fn_ctx)
+        self.generic_visit(node)
+        self._fn_stack.pop()
+        if fn_ctx["self_calls"] > 0:
+            self.recursive_functions.append(fn_ctx)
+
+    def visit_Assign(self, node: ast.Assign) -> None:
+        for t in node.targets:
+            if isinstance(t, ast.Name):
+                if isinstance(node.value, ast.List):
+                    self._list_vars.add(t.id)
+                    self.has_linear_container = True
+                elif isinstance(node.value, (ast.Dict, ast.Set)):
+                    self.has_linear_container = True
+                elif isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
+                    self._str_vars.add(t.id)
+                elif isinstance(node.value, ast.BinOp) and isinstance(node.value.op, ast.Mult):
+                    if isinstance(node.value.left, ast.List):
+                        self.has_linear_container = True
+        self.generic_visit(node)
+
+    def visit_AugAssign(self, node: ast.AugAssign) -> None:
+        if self.loop_depth >= 1 and isinstance(node.op, ast.Add):
+            is_str_target = isinstance(node.target, ast.Name) and node.target.id in self._str_vars
+            is_str_rhs = isinstance(node.value, (ast.JoinedStr,)) or (
+                isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+            )
+            if is_str_target or is_str_rhs:
+                self._add_anti_pattern(
+                    "String '+=' concatenation inside a loop can degrade to O(N^2) — accumulate into a list and ''.join()."
+                )
+        self.generic_visit(node)
+
+    def visit_Compare(self, node: ast.Compare) -> None:
+        if self.loop_depth >= 1:
+            for op, comp in zip(node.ops, node.comparators):
+                if isinstance(op, (ast.In, ast.NotIn)):
+                    if isinstance(comp, ast.List) or (isinstance(comp, ast.Name) and comp.id in self._list_vars):
+                        self._add_anti_pattern(
+                            "Linear 'in' membership scan on a list inside a loop — convert to a set or dict for O(1) lookups."
+                        )
+        self.generic_visit(node)
+
+    def visit_Call(self, node: ast.Call) -> None:
+        func_name = ""
+        attr_name = ""
+        if isinstance(node.func, ast.Name):
+            func_name = node.func.id
+        elif isinstance(node.func, ast.Attribute):
+            attr_name = node.func.attr
+            func_name = attr_name
+
+        # Self-recursion check
+        if self._fn_stack and func_name == self._fn_stack[-1]["name"]:
+            self._fn_stack[-1]["self_calls"] += 1
+
+        if func_name in ("sort", "sorted"):
+            self.sort_depths.append(self.loop_depth)
+            if self.loop_depth >= 1:
+                self._add_anti_pattern(
+                    "Sorting inside a loop multiplies time complexity by O(N log N) — pre-sort outside the loop or use a heap."
+                )
+
+        if func_name in ("heappush", "heappop", "heapify"):
+            self.heap_depths.append(self.loop_depth)
+            self.has_linear_container = True
+
+        if func_name in ("bisect", "bisect_left", "bisect_right"):
+            self.has_halving = True
+
+        if func_name in ("dict", "set", "defaultdict", "Counter", "deque"):
+            self.has_linear_container = True
+
+        if self.loop_depth >= 1 and attr_name == "pop" and node.args:
+            if isinstance(node.args[0], ast.Constant) and node.args[0].value == 0:
+                self._add_anti_pattern(
+                    "list.pop(0) inside a loop shifts elements in O(N) — use collections.deque.popleft() for O(1)."
+                )
+        if self.loop_depth >= 1 and attr_name == "insert" and node.args:
+            if isinstance(node.args[0], ast.Constant) and node.args[0].value == 0:
+                self._add_anti_pattern(
+                    "list.insert(0, ...) inside a loop shifts elements in O(N) — use collections.deque.appendleft()."
+                )
+
+        self.generic_visit(node)
+
+
+def analyze_python_ast_complexity(code: str) -> Optional[Dict[str, Any]]:
+    """
+    Analyze valid Python code using ast.NodeVisitor.
+    Returns None if code fails Python syntax parsing so cross-language fallback runs cleanly.
+    """
+    clean_code = textwrap.dedent(code or "").strip()
+    if not clean_code:
+        return None
+    try:
+        tree = ast.parse(clean_code)
+    except (SyntaxError, ValueError):
+        return None
+
+    visitor = _PythonComplexityVisitor()
+    visitor.visit(tree)
+
+    max_depth = visitor.max_loop_depth
+    max_self_calls = max((f["self_calls"] for f in visitor.recursive_functions), default=0)
+    any_unmemoized_branching = any(f["self_calls"] >= 2 and not f["has_memo"] for f in visitor.recursive_functions)
+    any_memoized = any(f["has_memo"] for f in visitor.recursive_functions)
+
+    if any_unmemoized_branching:
+        time_comp = "O(2^N)"
+        space_comp = "O(N) Call Stack"
+        detected = "Unmemoized Branching Recursion"
+        opt_tip = "Exponential overlapping subproblems detected. Add @functools.lru_cache(None) or convert to bottom-up DP to reach polynomial time."
+        is_opt = False
+        visitor._add_anti_pattern("Unmemoized branching recursion causes exponential O(2^N) recomputation.")
+    elif max_self_calls >= 1 and any_memoized:
+        time_comp = "O(N)" if max_depth == 0 else f"O(N^{max_depth + 1})"
+        space_comp = "O(N)"
+        detected = "Memoized Recursion (Top-Down DP)"
+        opt_tip = "Memoization eliminates redundant recursive calls. Optionally convert to iterative bottom-up DP for O(1) stack overhead."
+        is_opt = True
+    elif max_self_calls == 1:
+        time_comp = "O(N)" if max_depth == 0 else f"O(N^{max_depth + 1})"
+        space_comp = "O(H) Call Stack"
+        detected = "Linear / Tree Recursion"
+        opt_tip = "Ensure recursion depth stays within stack limits on skewed inputs."
+        is_opt = True
+    elif any(d >= 1 for d in visitor.sort_depths):
+        max_sd = max(visitor.sort_depths)
+        time_comp = "O(N^2 log N)" if max_sd == 1 else f"O(N^{max_sd + 1} log N)"
+        space_comp = "O(N)" if visitor.has_linear_container else "O(log N)"
+        detected = "Sorting Inside Loop"
+        opt_tip = "Sorting inside each iteration inflates runtime. Pre-sort once outside the loop or use a bounded heap."
+        is_opt = False
+    elif max_depth >= 2:
+        time_comp = f"O(N^{max_depth})"
+        space_comp = "O(N^2)" if visitor.has_2d_container else ("O(N)" if visitor.has_linear_container else "O(1)")
+        detected = "Nested Loops / Quadratic Scan" if max_depth == 2 else f"Deeply Nested Loops (Depth {max_depth})"
+        opt_tip = "Replace the inner loop with a HashMap/HashSet lookup or Two-Pointer sweep to reduce runtime toward O(N)."
+        is_opt = False
+    elif visitor.has_halving:
+        time_comp = "O(N log N)" if max_depth >= 1 else "O(log N)"
+        space_comp = "O(N)" if visitor.has_linear_container else "O(1)"
+        detected = "Binary Search / Divide & Conquer"
+        opt_tip = "Logarithmic search space halving achieved. Double-check loop termination and mid-point bounds."
+        is_opt = True
+    elif any(d >= 1 for d in visitor.heap_depths):
+        time_comp = "O(N log K)"
+        space_comp = "O(N)"
+        detected = "Heap / Priority Queue"
+        opt_tip = "Bounded heap keeps top-K operations efficient at O(log K) per step."
+        is_opt = True
+    elif any(d == 0 for d in visitor.sort_depths):
+        time_comp = "O(N log N)"
+        space_comp = "O(N)" if visitor.has_linear_container else "O(N)"
+        detected = "Sorting + Linear Scan"
+        opt_tip = "Comparison sorting dominates at O(N log N). If values lie in a small integer range, Counting/Bucket sort reaches O(N)."
+        is_opt = True
+    elif visitor.has_two_pointer and max_depth == 1:
+        time_comp = "O(N)"
+        space_comp = "O(N)" if visitor.has_linear_container else "O(1)"
+        detected = "Two Pointers / Sliding Window"
+        opt_tip = "Optimal linear two-pointer traversal with minimal auxiliary space."
+        is_opt = True
+    elif max_depth == 1:
+        time_comp = "O(N)"
+        space_comp = "O(N)" if visitor.has_linear_container else "O(1)"
+        detected = "Linear Traversal"
+        opt_tip = "Linear single-pass runtime. Verify edge cases (empty input, duplicates, single element)."
+        is_opt = True
+    else:
+        time_comp = "O(1)"
+        space_comp = "O(N)" if visitor.has_linear_container else "O(1)"
+        detected = "Constant-Time Operation"
+        opt_tip = "Constant-time execution achieved."
+        is_opt = True
+
+    return {
+        "time_complexity": time_comp,
+        "space_complexity": space_comp,
+        "detected_pattern": detected,
+        "optimization_tip": opt_tip,
+        "is_optimal": is_opt,
+        "anti_patterns": visitor.anti_patterns,
+        "analysis_method": "Python AST Static Analyzer",
+    }
+
+
+def _analyze_non_python_complexity(clean_code: str) -> Dict[str, Any]:
+    """Brace- and keyword-aware heuristic analyzer for C++, Java, JavaScript/TypeScript, and Go."""
+    lower_code = clean_code.lower()
+    # Strip string literals to avoid false keyword matches
+    stripped_code = re.sub(r'"[^"]*"|\'[^\']*\'', '""', clean_code)
+
+    # Compute brace-aware loop nesting depth (handles single-line & multi-line C++/Java/JS)
+    token_re = re.compile(r"\b(?:for|while)\b|\{|\}")
+    brace_depth = 0
+    loop_brace_stack: List[int] = []
+    pending_loop = False
+    max_loop_depth = 0
+
+    for m in token_re.finditer(stripped_code):
+        tok = m.group(0).lower()
+        if tok in ("for", "while"):
+            pending_loop = True
+            current = len(loop_brace_stack) + 1
+            if current > max_loop_depth:
+                max_loop_depth = current
+        elif tok == "{":
+            brace_depth += 1
+            if pending_loop:
+                loop_brace_stack.append(brace_depth)
+                pending_loop = False
+        elif tok == "}":
+            if loop_brace_stack and brace_depth <= loop_brace_stack[-1]:
+                loop_brace_stack.pop()
+            brace_depth = max(0, brace_depth - 1)
+
+    anti_patterns: List[str] = []
+    has_sort = bool(re.search(r"\b(?:sort|arrays\.sort|collections\.sort|std::sort)\s*\(|\.sort\(", lower_code))
+    has_heap = any(k in lower_code for k in ("priority_queue", "priorityqueue", "heappush", "heappop"))
+    has_two_ptr = any(w in lower_code for w in ("left", "right")) and "while" in lower_code
+
+    if max_loop_depth >= 2:
+        time_comp = f"O(N^{max_loop_depth})"
+        detected = "Nested Loops / Quadratic Scan"
+        opt_tip = "Consider replacing the inner loop with a HashMap/HashSet for O(1) lookups, reducing total runtime to O(N)."
+        is_opt = False
+        if has_sort:
+            anti_patterns.append("Sorting combined with nested loops may exceed time limits on large N.")
+    elif has_sort:
+        time_comp = "O(N log N)"
+        detected = "Sorting + Sequential Scan"
+        opt_tip = "If the input range is bounded, consider Bucket Sort or Counting Sort to achieve linear O(N) runtime."
+        is_opt = True
+    elif has_two_ptr:
+        time_comp = "O(N)"
+        detected = "Two Pointers / Sliding Window"
+        opt_tip = "Linear two-pointer traversal is optimal. Ensure duplicate values and boundary indices are handled safely."
+        is_opt = True
+    elif has_heap:
+        time_comp = "O(N log K)"
+        detected = "Heap / Priority Queue"
+        opt_tip = "Maintaining a bounded heap of size K keeps streaming memory and runtime efficient."
+        is_opt = True
+    elif max_loop_depth == 1:
+        time_comp = "O(N)"
+        detected = "Linear Traversal"
+        opt_tip = "Algorithm runs in linear time. Verify edge cases (empty input, null pointers, single-element collections)."
+        is_opt = True
+    else:
+        time_comp = "O(N)"
+        detected = "Sequential / Heuristic Analysis"
+        opt_tip = "Verify edge cases and hidden library complexity."
+        is_opt = True
+
+    if any(k in lower_code for k in ("hashmap", "unordered_map", "unordered_set", "hashset", "new map", "new set", "vector<", "dp[")):
+        space_comp = "O(N)"
+    else:
+        space_comp = "O(1)"
+
+    return {
+        "time_complexity": time_comp,
+        "space_complexity": space_comp,
+        "detected_pattern": detected,
+        "optimization_tip": opt_tip,
+        "is_optimal": is_opt,
+        "anti_patterns": anti_patterns,
+        "analysis_method": "Cross-Language Heuristic",
+    }
+
+
 def analyze_code_complexity(
     code_snippet: str,
     api_key: Optional[str] = None,
@@ -590,9 +971,9 @@ def analyze_code_complexity(
     """
     Analyze Time & Space complexity of code and recommend pattern optimizations.
     Supports:
-      - 'hf': Hugging Face Local Neural Engine (CodeT5 / AST heuristic)
+      - 'hf': Hugging Face Local Neural Engine (Python AST / Cross-Language heuristic)
       - 'gemini': Google Gemini 2.0 Flash
-      - 'offline': Heuristic Pattern Analyzer
+      - 'offline': Python AST Static Analyzer + Cross-Language Fallback
     """
     clean_code = (code_snippet or "").strip()
     if not clean_code or len(clean_code) < 10:
@@ -602,6 +983,8 @@ def analyze_code_complexity(
             "detected_pattern": "No code provided",
             "optimization_tip": "Paste a solution to analyze its computational complexity and data structure efficiency.",
             "is_optimal": True,
+            "anti_patterns": [],
+            "analysis_method": "Rule-Based Heuristic",
             "ai_engine": "Rule-Based Heuristic",
         }
 
@@ -640,6 +1023,8 @@ Return ONLY valid JSON without markdown fences.
             res = ask_json(prompt, api_key=key)
             if isinstance(res, dict) and "time_complexity" in res:
                 res["ai_engine"] = "Google Gemini 2.0 Flash"
+                res.setdefault("anti_patterns", [])
+                res.setdefault("analysis_method", "Google Gemini 2.0 Flash")
                 return res
         except Exception as e:
             logger.warning("Gemini code complexity analysis failed: %s", e)
@@ -651,53 +1036,12 @@ Return ONLY valid JSON without markdown fences.
         except Exception:
             pass
 
-    # 100% Offline Heuristic Analyzer
-    lines = clean_code.splitlines()
-    lower_code = clean_code.lower()
+    # 3. Offline: Python AST first, then brace-aware cross-language heuristic
+    ast_res = analyze_python_ast_complexity(clean_code)
+    if ast_res is not None:
+        ast_res["ai_engine"] = "Python AST Static Analyzer"
+        return ast_res
 
-    # Nested loop detection
-    for_count = len(re.findall(r"\bfor\b|\bwhile\b", lower_code))
-    has_nested = any("for" in line and any("for" in l2 for l2 in lines[i+1:i+4]) for i, line in enumerate(lines))
-
-    # Pattern and complexity heuristics
-    if has_nested:
-        time_comp = "O(N^2)"
-        detected = "Nested Loops / Quadratic Scan"
-        opt_tip = "Consider replacing the inner loop with a HashMap/HashSet for O(1) lookups, reducing total runtime to O(N)."
-        is_opt = False
-    elif "sort(" in lower_code or "sorted(" in lower_code:
-        time_comp = "O(N log N)"
-        detected = "Sorting + Sequential Scan"
-        opt_tip = "If the input range is bounded, consider a Bucket Sort or Counting Sort to achieve linear O(N) runtime."
-        is_opt = True
-    elif "while" in lower_code and ("left" in lower_code or "right" in lower_code):
-        time_comp = "O(N)"
-        detected = "Two Pointers / Sliding Window"
-        opt_tip = "Linear two-pointer traversal is optimal. Ensure duplicate values are handled efficiently to avoid edge cases."
-        is_opt = True
-    elif "heappush" in lower_code or "heappop" in lower_code or "priority_queue" in lower_code:
-        time_comp = "O(N log K)"
-        detected = "Heap / Priority Queue"
-        opt_tip = "Maintaining a bounded heap of size K ensures optimal space complexity while streaming data."
-        is_opt = True
-    else:
-        time_comp = "O(N)"
-        detected = "Linear Traversal"
-        opt_tip = "Algorithm runs in linear time. Verify edge cases (empty input, null pointers, single-element collections)."
-        is_opt = True
-
-    # Space heuristic
-    if "hashmap" in lower_code or "dict" in lower_code or "set(" in lower_code or "new hash" in lower_code:
-        space_comp = "O(N)"
-    elif "dp = [" in lower_code or "vector" in lower_code:
-        space_comp = "O(N)"
-    else:
-        space_comp = "O(1)"
-
-    return {
-        "time_complexity": time_comp,
-        "space_complexity": space_comp,
-        "detected_pattern": detected,
-        "optimization_tip": opt_tip,
-        "is_optimal": is_opt,
-    }
+    fallback_res = _analyze_non_python_complexity(clean_code)
+    fallback_res["ai_engine"] = "Cross-Language Heuristic"
+    return fallback_res

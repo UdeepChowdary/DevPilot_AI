@@ -249,3 +249,52 @@ def test_roadmap_excludes_recently_solved_and_adds_priority_reason():
     assert all(p["name"] != "Two Sum" for p in roadmap)
     assert all("priority_reason" in p for p in roadmap)
 
+
+def test_ast_detects_unmemoized_branching_recursion_exponential():
+    from utils.leetcode_coach import analyze_python_ast_complexity
+
+    code = (
+        "def fib(n):\n"
+        "    if n <= 1:\n"
+        "        return n\n"
+        "    return fib(n - 1) + fib(n - 2)\n"
+    )
+    res = analyze_python_ast_complexity(code)
+    assert res is not None
+    assert "2^N" in res["time_complexity"]
+    assert res["is_optimal"] is False
+
+
+def test_ast_detects_memoized_recursion_and_sort_inside_loop():
+    from utils.leetcode_coach import analyze_python_ast_complexity
+
+    memo_code = (
+        "from functools import lru_cache\n"
+        "@lru_cache(None)\n"
+        "def fib(n):\n"
+        "    if n <= 1: return n\n"
+        "    return fib(n-1) + fib(n-2)\n"
+    )
+    memo_res = analyze_python_ast_complexity(memo_code)
+    assert memo_res is not None
+    assert "2^N" not in memo_res["time_complexity"]
+
+    sort_in_loop = (
+        "def bad(groups):\n"
+        "    for g in groups:\n"
+        "        g.sort()\n"
+    )
+    sort_res = analyze_python_ast_complexity(sort_in_loop)
+    assert sort_res is not None
+    assert "N^2 log N" in sort_res["time_complexity"] or "log" in sort_res["time_complexity"]
+    assert len(sort_res["anti_patterns"]) >= 1
+
+
+def test_non_python_cpp_falls_back_cleanly_without_syntax_error():
+    cpp_code = "vector<int> twoSum(vector<int>& nums, int target) { for(int i=0;i<nums.size();i++){ for(int j=i+1;j<nums.size();j++){} } }"
+    res = analyze_code_complexity(cpp_code, engine="offline")
+    assert res["time_complexity"] == "O(N^2)"
+    assert "anti_patterns" in res
+    assert "analysis_method" in res
+
+

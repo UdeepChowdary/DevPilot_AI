@@ -560,21 +560,40 @@ if st.session_state.get("lc_stats") and st.session_state.get("leetcode_audit"):
                     st.metric("Space Complexity", analysis["space_complexity"])
 
                 eng_badge = html.escape(str(analysis.get("ai_engine", "Local Neural Engine")))
+                method_badge = html.escape(str(analysis.get("analysis_method", "")))
                 pattern_str = html.escape(str(analysis.get("detected_pattern", "")))
                 opt_tip = html.escape(str(analysis.get("optimization_tip", "")))
+                method_pill = (
+                    f"<span style='font-size:0.75rem; background:rgba(34,197,94,0.14); border:1px solid rgba(34,197,94,0.35); color:#4ade80; padding:2px 8px; border-radius:12px; font-weight:600;'>{method_badge}</span>"
+                    if method_badge
+                    else ""
+                )
+                anti_items = analysis.get("anti_patterns") or []
+                anti_html = ""
+                if anti_items:
+                    li_html = "".join(f"<li>{html.escape(str(ap))}</li>" for ap in anti_items)
+                    anti_html = (
+                        f"<div style='margin-top:0.75rem; padding:0.65rem 0.85rem; border-radius:8px; "
+                        f"background:rgba(239,68,68,0.1); border:1px solid rgba(239,68,68,0.35); color:#fca5a5; font-size:0.86rem;'>"
+                        f"<b>Detected Anti-Patterns:</b><ul style='margin:0.3rem 0 0 1.1rem;'>{li_html}</ul></div>"
+                    )
                 st.markdown(f"""
 <div class="complexity-card">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.6rem; flex-wrap:wrap; gap:0.5rem;">
         <span style="font-size:1.1rem; font-weight:700; color:#f59e0b;">
             Pattern: {pattern_str}
         </span>
-        <span style="font-size:0.75rem; background:rgba(99,102,241,0.18); border:1px solid rgba(99,102,241,0.4); color:#a5b4fc; padding:2px 8px; border-radius:12px; font-weight:600;">
-            {eng_badge}
-        </span>
+        <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+            {method_pill}
+            <span style="font-size:0.75rem; background:rgba(99,102,241,0.18); border:1px solid rgba(99,102,241,0.4); color:#a5b4fc; padding:2px 8px; border-radius:12px; font-weight:600;">
+                {eng_badge}
+            </span>
+        </div>
     </div>
     <div style="color:#e2e8f0; font-size:0.92rem; line-height:1.6;">
         <b>Optimization Strategy:</b> {opt_tip}
     </div>
+    {anti_html}
 </div>
 """, unsafe_allow_html=True)
 
