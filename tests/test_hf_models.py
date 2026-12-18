@@ -128,6 +128,32 @@ class TestGitHubNeuralCritique:
         assert "elevator_pitch" in critique
         assert len(critique["elevator_pitch"]) > 20
 
+    def test_critique_uses_repo_own_language_not_global_top_language(self):
+        profile_data = {
+            "profile": {"login": "dev", "name": "Dev"},
+            "language_bytes": {"Python": 500000, "JavaScript": 10000},
+            "top_repos": [
+                {
+                    "name": "algoVizZZ",
+                    "language": "JavaScript",
+                    "description": "Interactive sorting and graph visualizer",
+                    "stargazers_count": 5,
+                },
+                {
+                    "name": "notes-repo",
+                    "language": None,
+                    "description": "Algorithm notes",
+                    "stargazers_count": 1,
+                },
+            ],
+        }
+        critique = hf_generate_github_critique(profile_data, {})
+        talking_pts = " ".join(critique["interview_talking_points"])
+        assert "Python for algoVizZZ" not in talking_pts
+        assert "JavaScript" in talking_pts and "algoVizZZ" in talking_pts
+        assert critique["resume_bullets"][1]["language"] != "Python"
+
+
 
 # ─── 4. Sub-App 3: Mock Interview Neural Evaluation Tests ────────────────────
 

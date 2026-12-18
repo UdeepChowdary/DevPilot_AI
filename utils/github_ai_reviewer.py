@@ -40,8 +40,8 @@ def generate_rule_based_critique(
     # Resume Bullets for Top Repos
     resume_bullets = []
     for r in top_repos[:3]:
-        r_name = r.get("name", "Project")
-        r_lang = r.get("language", "Python")
+        r_name = r.get("name") or "Project"
+        r_lang = r.get("language") or "Software Engineering"
         r_desc = r.get("description") or "full-stack application"
         stars = r.get("stargazers_count", 0)
 
@@ -109,15 +109,22 @@ def generate_ai_critique(
     stats = profile_data.get("stats", {})
     score = audit_data.get("total_score", 0)
 
+    deep_map = profile_data.get("deep_inspections") or {}
     repos_context = []
     for r in top_repos:
+        r_name = r.get("name")
+        sig = deep_map.get(r_name) if isinstance(deep_map.get(r_name), dict) else {}
         repos_context.append({
-            "name": r.get("name"),
+            "name": r_name,
             "language": r.get("language"),
             "description": r.get("description"),
             "stars": r.get("stargazers_count", 0),
             "has_homepage": bool(r.get("homepage")),
             "topics": r.get("topics", []),
+            "has_tests": sig.get("has_tests"),
+            "has_ci": sig.get("has_ci"),
+            "has_container_or_deploy": sig.get("has_container_or_deploy"),
+            "readme_score": sig.get("readme_score"),
         })
 
     prompt = f"""

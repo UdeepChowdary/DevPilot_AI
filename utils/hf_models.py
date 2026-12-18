@@ -142,8 +142,9 @@ def hf_generate_github_critique(
     audit_data: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
-    Generate an offline neural portfolio critique and 30-sec elevator pitch
-    using HuggingFace models combined with structural repo analysis.
+    Generate an offline portfolio critique, 30-sec elevator pitch, and repo-specific
+    resume bullets + interview questions using each repository's real language and
+    deep engineering signals.
     """
     if audit_data is None:
         audit_data = {}
@@ -154,9 +155,31 @@ def hf_generate_github_critique(
 
     lang_bytes = profile_data.get("language_bytes") or {}
     if not lang_bytes and "top_languages" in profile_data:
-        lang_bytes = {l.get("language"): l.get("bytes", 1) for l in profile_data["top_languages"] if isinstance(l, dict) and "language" in l}
+        lang_bytes = {
+            l.get("language"): l.get("bytes", 1)
+            for l in profile_data["top_languages"]
+            if isinstance(l, dict) and "language" in l
+        }
     top_langs = sorted(lang_bytes.keys(), key=lambda x: lang_bytes[x], reverse=True)[:3]
-    lang_str = ", ".join(top_langs) if top_langs else "Python, TypeScript, and modern distributed systems"
+    lang_str = ", ".join(top_langs) if top_langs else "modern software engineering"
+
+    audit_by_name = {
+        a.get("name"): a
+        for a in (audit_data.get("repo_audits") or [])
+        if isinstance(a, dict) and a.get("name")
+    }
+    deep_map = profile_data.get("deep_inspections") or {}
+
+    def _repo_signals(repo_dict: Dict[str, Any]) -> Dict[str, Any]:
+        r_n = repo_dict.get("name", "")
+        if r_n in deep_map and isinstance(deep_map[r_n], dict):
+            return deep_map[r_n]
+        return (audit_by_name.get(r_n) or {}).get("engineering_signals") or {}
+
+    lead_repo = top_repos[0] if top_repos else {}
+    lead_name = lead_repo.get("name") or "my featured project"
+    lead_lang = lead_repo.get("language") or (top_langs[0] if top_langs else "modern tools")
+    lead_sig = _repo_signals(lead_repo) if lead_repo else {}
 
     # Neural elevator pitch generation
     prompt = (
@@ -171,62 +194,109 @@ def hf_generate_github_critique(
             gen = res[0]["generated_text"].strip()
             if gen and len(gen) > 30 and not gen.lower().startswith("summarize"):
                 pitch_text = (
-                    f"Hi, I'm {name}. {gen.capitalize()} Across my open-source work, "
-                    f"I focus on production-ready engineering with rigorous testing and clean architecture."
+                    f"Hi, I'm {name}. {gen.capitalize()} My featured work includes {lead_name} ({lead_lang}), "
+                    f"built with a focus on clean architecture and maintainable delivery."
                 )
         except Exception as e:
             logger.debug("T5 GitHub pitch fallback: %s", e)
 
     if not pitch_text:
+        if lead_sig.get("has_tests") and lead_sig.get("has_ci"):
+            quality_phrase = "with automated tests and CI/CD workflows"
+        elif lead_sig.get("has_tests"):
+            quality_phrase = "backed by automated test coverage"
+        else:
+            quality_phrase = "focusing on modular design and iterative delivery"
         pitch_text = (
             f"Hi, I'm {name}, a software engineer specialized in {lang_str}. "
-            f"Across my GitHub repositories, I emphasize high-throughput backends, clean API abstractions, "
-            f"and reliable data structures. My featured project {top_repos[0]['name'] if top_repos else 'DevPilot'} "
-            f"demonstrates modular system design with automated testing and continuous integration."
+            f"Across {len(top_repos)} original repositories, my featured project {lead_name} "
+            f"uses {lead_lang} {quality_phrase}."
         )
 
-    # Generate neural resume bullets for top repositories
+    # Generate resume bullets for top repositories using each repo's own language & signals
     resume_bullets = []
     for r in top_repos[:3]:
-        r_name = r.get("name", "Project")
-        r_lang = r.get("language", "Python")
-        r_desc = r.get("description") or "distributed software application"
+        r_name = r.get("name") or "Project"
+        r_lang = r.get("language") or "Software Engineering"
+        r_desc = (r.get("description") or "software application").strip().rstrip(".")
         stars = r.get("stargazers_count", 0) or r.get("stars", 0)
+        sig = _repo_signals(r)
 
-        metric = f"garnering {stars} stars" if stars > 2 else "reducing API response latency by ~28%"
-        bullet_raw = f"Engineered {r_name} in {r_lang} for {r_desc}, {metric}"
+        if stars > 2:
+            metric = f"earning {stars} GitHub stars"
+        elif sig.get("commit_count_sampled", 0) >= 10:
+            metric = f"delivered across {sig['commit_count_sampled']}+ iterative commits"
+        else:
+            metric = "structured with modular components"
+        bullet_raw = f"Engineered {r_name} in {r_lang} — {r_desc}, {metric}"
         enhanced_bullet = hf_enhance_bullet(bullet_raw)
+
+        if sig.get("deep_inspected") and not sig.get("has_tests"):
+            tip = f"Add unit/integration tests to {r_name} and walk interviewers through its {r_lang} architecture."
+        elif r.get("homepage"):
+            tip = f"Demo the live deployment of {r_name} and explain your {r_lang} design trade-offs."
+        else:
+            tip = f"Emphasize how you structured {r_name} in {r_lang}, key data flows, and failure handling."
 
         resume_bullets.append({
             "repo_name": r_name,
             "language": r_lang,
             "bullet_xyz": enhanced_bullet,
-            "recruiter_tip": f"In interviews, emphasize how you designed the concurrency model, database schema, and error handling for {r_name}.",
+            "recruiter_tip": tip,
         })
 
-    capstone = (
-        "Neural Recommendation: Architect a Production Distributed Pipeline combining a fast microservice backend "
-        "(FastAPI/Go), Redis pub-sub caching, and automated Dockerized CI/CD workflows."
+    any_missing_tests = any(
+        _repo_signals(r).get("deep_inspected") and not _repo_signals(r).get("has_tests")
+        for r in top_repos[:3]
     )
+    if any_missing_tests:
+        capstone = (
+            f"Recommendation: Strengthen {lead_name} with an automated test suite and GitHub Actions CI, "
+            f"or build an end-to-end containerized service combining {lang_str} with automated testing."
+        )
+    else:
+        capstone = (
+            f"Recommendation: Build a production-ready end-to-end system in {lang_str} featuring "
+            f"automated tests, CI/CD, and a live deployed demo."
+        )
+
+    talking_points = [
+        f"Explain the technical rationale behind choosing {lead_lang} for {lead_name} ({(lead_repo.get('description') or 'core architecture').strip().rstrip('.')}).",
+    ]
+    if len(top_repos) > 1:
+        r2 = top_repos[1]
+        r2_name = r2.get("name") or "your second project"
+        r2_lang = r2.get("language") or "your chosen stack"
+        talking_points.append(
+            f"Walk through the architecture and key trade-offs you made while building {r2_name} in {r2_lang}."
+        )
+    else:
+        talking_points.append(
+            f"Detail how you profiled and handled edge cases or performance bottlenecks in {lead_name}."
+        )
+    if lead_sig.get("deep_inspected") and not lead_sig.get("has_tests"):
+        talking_points.append(
+            f"How would you design an automated unit and integration test strategy for {lead_name}?"
+        )
+    else:
+        talking_points.append(
+            f"Discuss your testing, debugging, and deployment workflow for {lead_name}."
+        )
 
     return {
         "is_ai_generated": True,
-        "ai_engine": "Hugging Face Local Neural Engine (T5)",
+        "ai_engine": "Hugging Face Local Neural Engine (T5 + Heuristic)",
         "executive_summary": (
-            f"Local Neural Analysis: Strong engineering profile anchored in {lang_str}. "
-            f"Portfolio exhibits solid commit activity with {len(top_repos)} active repositories. "
-            f"To maximize recruiter callbacks, add live containerized demo links and architectural flowcharts."
+            f"Portfolio analysis anchored in {lang_str} across {len(top_repos)} featured repositories. "
+            f"Select Google Gemini 2.0 Flash above for deep LLM-synthesized critique; offline mode grounds "
+            f"bullets and questions in each repo's detected stack and engineering signals."
         ),
         "elevator_pitch": pitch_text,
         "resume_bullets": resume_bullets,
         "top_repo_bullets": [b["bullet_xyz"] for b in resume_bullets],
         "capstone_recommendation": capstone,
         "capstone_recommendations": [capstone],
-        "interview_talking_points": [
-            f"Explain the technical rationale behind choosing {top_langs[0] if top_langs else 'your primary stack'} for {top_repos[0]['name'] if top_repos else 'your primary repository'}.",
-            "Detail how you benchmarked and eliminated latency or memory bottlenecks.",
-            "Discuss testing strategies: unit test coverage, mock assertions, and integration testing.",
-        ],
+        "interview_talking_points": talking_points,
     }
 
 
