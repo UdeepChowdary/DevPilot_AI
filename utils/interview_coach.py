@@ -1134,6 +1134,119 @@ def _evaluate_offline(
     )
 
 
+_STAR_FOLLOW_UP_PROMPTS = {
+    "situation": (
+        "Can you set the scene briefly—what was the scale, system constraint, or user impact before you stepped in?",
+        "Add 1–2 sentences describing the starting context and stakes.",
+    ),
+    "task": (
+        "What was your specific individual ownership or technical goal in that situation?",
+        "Clarify what you personally owned versus the wider team.",
+    ),
+    "action": (
+        "Which concrete technical steps, tools, or decisions did you personally execute to move the needle?",
+        "Walk through the exact implementation or collaboration steps you drove.",
+    ),
+    "result": (
+        "What measurable outcome (%, latency, uptime, or team velocity) proved your solution worked?",
+        "Quantify the before-and-after result or post-mortem takeaway.",
+    ),
+}
+
+
+def generate_follow_up_question(
+    question_obj: Dict[str, Any],
+    candidate_answer: str,
+    evaluation: Dict[str, Any],
+    api_key: Optional[str] = None,
+    engine: str = "hf",
+) -> Optional[Dict[str, str]]:
+    """
+    Generate an adaptive follow-up probe targeting the highest-priority gap
+    in the candidate's response, or return None if the answer is already complete & elite.
+    """
+    overall = int(evaluation.get("overall_score", 0))
+    missing = [str(m) for m in (evaluation.get("missing_expectations") or []) if m]
+    star_bd = evaluation.get("star_breakdown") or {}
+    missing_star = [str(k) for k, present in star_bd.items() if not present]
+
+    if overall >= 88 and not missing and not missing_star:
+        return None
+
+    dims = evaluation.get("dimension_scores") or {}
+    if missing:
+        target_gap = missing[0]
+    elif missing_star:
+        target_gap = f"STAR {missing_star[0].title()} component"
+    elif dims.get("tradeoffs_metrics", 25) < 16:
+        target_gap = "Quantified impact & engineering trade-offs"
+    else:
+        target_gap = "Edge cases & failure recovery"
+
+    key = get_active_gemini_key(api_key) if engine == "gemini" else None
+    if key:
+        prompt = f"""
+You are a Staff Software Engineer conducting a live follow-up probe.
+Original Question: {question_obj.get('question', '')}
+Highest-Priority Gap to Probe: {target_gap}
+
+<candidate_answer>
+{(candidate_answer or '')[:2000]}
+</candidate_answer>
+
+Return ONLY valid JSON:
+{{
+  "follow_up_question": "One sharp, constructive follow-up question probing {target_gap}.",
+  "target_gap": "{target_gap}",
+  "hint": "One concise hint on what a strong reply should cover."
+}}
+"""
+        try:
+            data = ask_json(prompt, api_key=key)
+            if isinstance(data, dict) and data.get("follow_up_question"):
+                return {
+                    "follow_up_question": str(data["follow_up_question"]),
+                    "target_gap": str(data.get("target_gap") or target_gap),
+                    "hint": str(data.get("hint") or f"Address {target_gap} with concrete details."),
+                }
+        except Exception as e:
+            logger.warning("Gemini follow-up generation failed: %s", e)
+
+    if missing:
+        gap_text = missing[0]
+        return {
+            "follow_up_question": (
+                f"You covered solid points, but didn't address {gap_text}. "
+                f"How would you design or handle {gap_text.lower()} here, and what trade-offs does it introduce?"
+            ),
+            "target_gap": gap_text,
+            "hint": f"Explain the concrete mechanism for {gap_text} and one trade-off or failure mode.",
+        }
+
+    if missing_star:
+        elem = missing_star[0].lower()
+        q_text, hint_text = _STAR_FOLLOW_UP_PROMPTS.get(
+            elem,
+            (
+                f"Could you elaborate on the {elem} part of your story with concrete details?",
+                f"Clarify the {elem} component explicitly.",
+            ),
+        )
+        return {
+            "follow_up_question": q_text,
+            "target_gap": target_gap,
+            "hint": hint_text,
+        }
+
+    return {
+        "follow_up_question": (
+            f"To round out your answer, what concrete metrics or failure scenarios would validate your design around {target_gap.lower()}?"
+        ),
+        "target_gap": target_gap,
+        "hint": "Cite before/after numbers (latency, error rate, scale) and one architectural compromise.",
+    }
+
+
 # ─── 4. Session Aggregator ───────────────────────────────────────────────────
 
 def summarize_interview_session(

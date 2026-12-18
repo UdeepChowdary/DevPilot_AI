@@ -269,3 +269,31 @@ def test_expectation_matched_grading_fair_to_frontend_and_reports_missing_expect
     assert "missing_expectations" in ev
     assert "ideal_answer" in ev and "redis" not in ev["ideal_answer"].lower()
 
+
+def test_generate_follow_up_targets_missing_expectation():
+    from utils.interview_coach import generate_follow_up_question
+
+    q = {
+        "id": 1,
+        "category": "Technical Architecture",
+        "question": "How would you design rate limiting and connection pooling?",
+        "key_expectations": ["Rate limiting algorithms (Token Bucket)", "Connection pooling sizing"],
+    }
+    ev = {
+        "overall_score": 64,
+        "missing_expectations": ["Rate limiting algorithms (Token Bucket)"],
+        "matched_expectations": ["Connection pooling sizing"],
+    }
+    fu = generate_follow_up_question(q, "I would configure a Postgres pool of 20 connections.", ev, engine="offline")
+    assert fu is not None
+    assert "rate limiting" in fu["follow_up_question"].lower() or "token bucket" in fu["target_gap"].lower()
+
+
+def test_generate_follow_up_returns_none_for_elite_complete_answer():
+    from utils.interview_coach import generate_follow_up_question
+
+    q = {"id": 1, "category": "Technical", "question": "Test?"}
+    ev = {"overall_score": 92, "missing_expectations": [], "matched_expectations": ["All"]}
+    assert generate_follow_up_question(q, "Complete thorough answer", ev, engine="offline") is None
+
+
