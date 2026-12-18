@@ -297,3 +297,55 @@ def test_generate_follow_up_returns_none_for_elite_complete_answer():
     assert generate_follow_up_question(q, "Complete thorough answer", ev, engine="offline") is None
 
 
+def test_extract_tech_keywords_handles_dotnet():
+    res = _extract_tech_keywords_from_context("Built enterprise web services on .NET and SQL.")
+    assert res["tech_framework"] == ".NET"
+
+
+def test_expectation_matching_ignores_substring_false_positives():
+    q = {
+        "id": 1,
+        "category": "Coding & Algorithms",
+        "question": "How did you optimize a pipeline?",
+        "key_expectations": ["Measured speedup & edge cases"],
+        "expected_concepts": [
+            {"label": "Measured speedup & edge cases", "terms": ["ms", "sec", "x", "benchmark", "edge case"]},
+        ],
+    }
+    vague_ans = "I think about complexity and examples in general terms without specific numbers or systems."
+    ev = evaluate_candidate_answer(q, vague_ans, engine="offline")
+    assert ev["matched_expectations"] == []
+
+
+def test_mock_interview_page_never_mutates_text_area_key_after_render():
+    import ast
+    from pathlib import Path
+
+    page_path = Path(__file__).resolve().parent.parent / "pages" / "3_Mock_Interview.py"
+    source = page_path.read_text(encoding="utf-8")
+    tree = ast.parse(source)
+
+    text_area_lines = []
+    ans_key_assign_lines = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            if node.func.attr == "text_area":
+                for kw in node.keywords:
+                    if kw.arg == "key" and isinstance(kw.value, ast.Name) and kw.value.id == "ans_key":
+                        text_area_lines.append(node.lineno)
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if (
+                    isinstance(target, ast.Subscript)
+                    and isinstance(target.slice, ast.Name)
+                    and target.slice.id == "ans_key"
+                ):
+                    ans_key_assign_lines.append(node.lineno)
+
+    assert text_area_lines, "Expected st.text_area(..., key=ans_key) in 3_Mock_Interview.py"
+    render_line = min(text_area_lines)
+    post_render_writes = [ln for ln in ans_key_assign_lines if ln > render_line]
+    assert post_render_writes == [], f"st.session_state[ans_key] mutated after st.text_area at lines {post_render_writes}"
+
+
+

@@ -465,6 +465,8 @@ _TECH_DISPLAY_MAP = {
     "c#": "C#",
     "next.js": "Next.js",
     "nest.js": "Nest.js",
+    ".net": ".NET",
+    "asp.net": "ASP.NET",
     "fastapi": "FastAPI",
     "postgresql": "PostgreSQL",
     "pytorch": "PyTorch",
@@ -486,7 +488,7 @@ def _extract_tech_keywords_from_context(resume_context: str) -> Dict[str, str]:
 
     frameworks = [
         "fastapi", "django", "flask", "spring boot", "react", "next.js",
-        "express", "angular", "vue", "nest.js", "pytorch", "tensorflow",
+        "express", "angular", "vue", "nest.js", "asp.net", ".net", "pytorch", "tensorflow",
     ]
     detected_fw = next((_format_tech_name(f) for f in frameworks if _has_tech_token(f, lower)), "FastAPI")
 
@@ -943,6 +945,22 @@ def _derive_concepts_from_expectations(key_expectations: List[str]) -> List[Dict
     return concepts
 
 
+_UNIT_TOKENS = {"x", "ms", "sec"}
+
+
+def _concept_term_matches(term: str, lower_ans: str) -> bool:
+    """Boundary-safe concept term matching preventing short-token substring false positives."""
+    if not term:
+        return False
+    if term in _UNIT_TOKENS:
+        return bool(re.search(rf"\b\d+[\.,]?\d*\s*{re.escape(term)}\b", lower_ans))
+    if any(ch in term for ch in ("+", "#", ".", "/")):
+        return _has_tech_token(term, lower_ans)
+    if len(term) <= 3 and " " not in term:
+        return bool(re.search(rf"\b{re.escape(term)}\b", lower_ans))
+    return term in lower_ans
+
+
 def evaluate_against_expectations(
     question_obj: Dict[str, Any],
     candidate_answer: str,
@@ -965,7 +983,7 @@ def evaluate_against_expectations(
     for concept in concepts:
         label = str(concept.get("label", ""))
         terms = [str(t).lower() for t in concept.get("terms", []) if t]
-        if any(term in lower_ans for term in terms):
+        if any(_concept_term_matches(term, lower_ans) for term in terms):
             matched_expectations.append(label)
         else:
             missing_expectations.append(label)

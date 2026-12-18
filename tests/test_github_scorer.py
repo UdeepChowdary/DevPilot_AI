@@ -368,3 +368,42 @@ def test_deep_engineering_signals_differentiate_real_repo_from_fluff():
     assert audits_weak[0]["engineering_signals"]["is_single_commit_dump"] is True
 
 
+def test_inspect_repo_engineering_falls_back_to_contents_when_tree_truncated():
+    from unittest.mock import patch, MagicMock
+    from utils.github_fetcher import inspect_repo_engineering
+
+    tree_resp = MagicMock(status_code=200, json=lambda: {"truncated": True, "tree": []})
+    contents_resp = MagicMock(status_code=200, json=lambda: [
+        {"name": "tests", "type": "dir"},
+        {"name": "Dockerfile", "type": "file"},
+        {"name": "requirements.txt", "type": "file"},
+    ])
+    readme_resp = MagicMock(status_code=404)
+    commits_resp = MagicMock(status_code=404)
+    with patch("utils.github_fetcher._session.get", side_effect=[tree_resp, contents_resp, readme_resp, commits_resp]):
+        res = inspect_repo_engineering("octocat", "large-repo")
+    assert res["deep_inspected"] is True
+    assert res["has_tests"] is True
+    assert res["has_container_or_deploy"] is True
+    assert res["has_dependency_manifest"] is True
+
+
+def test_fetch_complete_github_data_accounts_for_spent_language_calls_and_403():
+    from unittest.mock import patch
+    from utils.github_fetcher import fetch_complete_github_data
+
+    profile = {"login": "octocat", "_rate_limit_remaining": "18"}
+    repos = [
+        {"name": f"r{i}", "fork": False, "stargazers_count": 5 - i, "default_branch": "main", "size": 100}
+        for i in range(5)
+    ]
+    with patch("utils.github_fetcher.get_user_profile", return_value=profile), \
+         patch("utils.github_fetcher.get_user_repos", return_value=repos), \
+         patch("utils.github_fetcher.get_repo_languages", return_value={"Python": 1000}), \
+         patch("utils.github_fetcher.inspect_repo_engineering") as mock_deep:
+        data = fetch_complete_github_data("octocat")
+    mock_deep.assert_not_called()
+    assert data["deep_inspection_status"] == "skipped_rate_limit"
+
+
+

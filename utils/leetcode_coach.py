@@ -592,6 +592,7 @@ class _PythonComplexityVisitor(ast.NodeVisitor):
         self.max_loop_depth = 0
         self.sort_depths: List[int] = []
         self.heap_depths: List[int] = []
+        self.halving_loop_depths: List[int] = []
         self.has_halving = False
         self.has_two_pointer = False
         self.has_linear_container = False
@@ -637,6 +638,8 @@ class _PythonComplexityVisitor(ast.NodeVisitor):
             if isinstance(child, ast.BinOp) and isinstance(child.op, (ast.FloorDiv, ast.RShift)):
                 if isinstance(child.right, ast.Constant) and child.right.value in (2, 1):
                     self.has_halving = True
+                    self.halving_loop_depths.append(self.loop_depth + 1)
+                    break
 
         self._enter_loop(node)
 
@@ -760,6 +763,7 @@ class _PythonComplexityVisitor(ast.NodeVisitor):
 
         if func_name in ("bisect", "bisect_left", "bisect_right"):
             self.has_halving = True
+            self.halving_loop_depths.append(self.loop_depth + 1)
 
         if func_name in ("dict", "set", "defaultdict", "Counter", "deque"):
             self.has_linear_container = True
@@ -825,18 +829,19 @@ def analyze_python_ast_complexity(code: str) -> Optional[Dict[str, Any]]:
         detected = "Sorting Inside Loop"
         opt_tip = "Sorting inside each iteration inflates runtime. Pre-sort once outside the loop or use a bounded heap."
         is_opt = False
+    elif visitor.halving_loop_depths and max_depth <= max(visitor.halving_loop_depths):
+        max_halving_depth = max(visitor.halving_loop_depths)
+        time_comp = "O(log N)" if max_halving_depth == 1 else "O(N log N)"
+        space_comp = "O(N)" if visitor.has_linear_container else "O(1)"
+        detected = "Binary Search / Divide & Conquer"
+        opt_tip = "Logarithmic search space halving achieved. Double-check loop termination and mid-point bounds."
+        is_opt = True
     elif max_depth >= 2:
         time_comp = f"O(N^{max_depth})"
         space_comp = "O(N^2)" if visitor.has_2d_container else ("O(N)" if visitor.has_linear_container else "O(1)")
         detected = "Nested Loops / Quadratic Scan" if max_depth == 2 else f"Deeply Nested Loops (Depth {max_depth})"
         opt_tip = "Replace the inner loop with a HashMap/HashSet lookup or Two-Pointer sweep to reduce runtime toward O(N)."
         is_opt = False
-    elif visitor.has_halving:
-        time_comp = "O(N log N)" if max_depth >= 1 else "O(log N)"
-        space_comp = "O(N)" if visitor.has_linear_container else "O(1)"
-        detected = "Binary Search / Divide & Conquer"
-        opt_tip = "Logarithmic search space halving achieved. Double-check loop termination and mid-point bounds."
-        is_opt = True
     elif any(d >= 1 for d in visitor.heap_depths):
         time_comp = "O(N log K)"
         space_comp = "O(N)"

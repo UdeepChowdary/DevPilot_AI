@@ -298,3 +298,25 @@ def test_non_python_cpp_falls_back_cleanly_without_syntax_error():
     assert "analysis_method" in res
 
 
+def test_ast_detects_standard_binary_search_as_log_n():
+    from utils.leetcode_coach import analyze_python_ast_complexity
+
+    code = (
+        "def search(nums, target):\n"
+        "    left, right = 0, len(nums) - 1\n"
+        "    while left <= right:\n"
+        "        mid = (left + right) // 2\n"
+        "        if nums[mid] == target:\n"
+        "            return mid\n"
+        "        elif nums[mid] < target:\n"
+        "            left = mid + 1\n"
+        "        else:\n"
+        "            right = mid - 1\n"
+        "    return -1\n"
+    )
+    res = analyze_python_ast_complexity(code)
+    assert res is not None
+    assert res["time_complexity"] == "O(log N)"
+
+
+

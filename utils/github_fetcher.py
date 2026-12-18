@@ -303,6 +303,46 @@ def analyze_readme_structure(readme_text: Optional[str]) -> Dict[str, Any]:
     }
 
 
+def _apply_tree_paths(result: Dict[str, Any], paths: List[str]) -> None:
+    """Classify repository file or directory paths into engineering signals."""
+    for path in paths:
+        lower_path = str(path or "").lower()
+        if not lower_path:
+            continue
+        basename = lower_path.rsplit("/", 1)[-1]
+
+        if re.search(
+            r"(?:^|/)(?:test|tests|__tests__|spec|specs)(?:/|$)|"
+            r"(?:^|/)(?:test_[^/]+|[^/]+_test\.[^/]+|[^/]+\.(?:test|spec)\.[^/]+)$",
+            lower_path,
+        ):
+            result["has_tests"] = True
+        if (
+            lower_path.startswith(".github/workflows/")
+            or lower_path.startswith(".circleci/")
+            or basename in {".gitlab-ci.yml", "jenkinsfile", "azure-pipelines.yml", ".github"}
+        ):
+            if basename != ".github":
+                result["has_ci"] = True
+        if basename in {
+            "dockerfile", "docker-compose.yml", "docker-compose.yaml",
+            "vercel.json", "render.yaml", "procfile", "fly.toml", "netlify.toml",
+        } or lower_path.startswith(("k8s/", "kubernetes/", "helm/")):
+            result["has_container_or_deploy"] = True
+        if basename in {
+            "package.json", "pyproject.toml", "requirements.txt", "setup.py",
+            "go.mod", "cargo.toml", "pom.xml", "build.gradle", "gemfile", "composer.json",
+        }:
+            result["has_dependency_manifest"] = True
+        if (
+            basename in {"tsconfig.json", "mypy.ini", "ruff.toml", ".ruff.toml", ".flake8", "pyrightconfig.json"}
+            or basename.startswith((".eslintrc", ".prettierrc"))
+        ):
+            result["has_lint_or_typing"] = True
+        if lower_path.endswith(_SOURCE_EXTENSIONS):
+            result["source_file_count"] += 1
+
+
 def inspect_repo_engineering(
     owner: str,
     repo_name: str,
@@ -311,12 +351,13 @@ def inspect_repo_engineering(
 ) -> Dict[str, Any]:
     """
     Perform a budgeted deep engineering inspection of a single repository:
-    1) Recursive file tree (tests, CI/CD, container/deploy, manifests, lint/typing)
+    1) Recursive file tree (with /contents fallback if truncated or non-200)
     2) README structural depth (up to 6000 chars)
     3) Recent 30 commits (cadence span, unique days, meaningful commit hygiene)
     """
     result: Dict[str, Any] = {
         "deep_inspected": False,
+        "rate_limited": False,
         "has_tests": False,
         "has_ci": False,
         "has_container_or_deploy": False,
@@ -343,52 +384,49 @@ def inspect_repo_engineering(
     branch = (default_branch or "main").strip() or "main"
     headers = _get_headers(token)
 
-    # 1. File Tree Inspection
+    # 1. File Tree Inspection (with /contents fallback on truncated or non-200/409 responses)
     tree_ok = False
+    need_contents_fallback = False
     tree_url = f"{GITHUB_API_BASE}/repos/{clean_owner}/{clean_repo}/git/trees/{branch}"
     try:
         tree_resp = _session.get(tree_url, headers=headers, params={"recursive": "1"}, timeout=10)
+        if tree_resp.status_code == 403:
+            result["rate_limited"] = True
+            return result
         if tree_resp.status_code == 200:
             tree_ok = True
-            items = tree_resp.json().get("tree", []) or []
-            for item in items:
-                if item.get("type") not in ("blob", None):
-                    continue
-                path = str(item.get("path", ""))
-                lower_path = path.lower()
-                basename = lower_path.rsplit("/", 1)[-1]
-
-                if re.search(
-                    r"(?:^|/)(?:test|tests|__tests__|spec|specs)(?:/|$)|"
-                    r"(?:^|/)(?:test_[^/]+|[^/]+_test\.[^/]+|[^/]+\.(?:test|spec)\.[^/]+)$",
-                    lower_path,
-                ):
-                    result["has_tests"] = True
-                if (
-                    lower_path.startswith(".github/workflows/")
-                    or lower_path.startswith(".circleci/")
-                    or basename in {".gitlab-ci.yml", "jenkinsfile", "azure-pipelines.yml"}
-                ):
-                    result["has_ci"] = True
-                if basename in {
-                    "dockerfile", "docker-compose.yml", "docker-compose.yaml",
-                    "vercel.json", "render.yaml", "procfile", "fly.toml", "netlify.toml",
-                } or lower_path.startswith(("k8s/", "kubernetes/", "helm/")):
-                    result["has_container_or_deploy"] = True
-                if basename in {
-                    "package.json", "pyproject.toml", "requirements.txt", "setup.py",
-                    "go.mod", "cargo.toml", "pom.xml", "build.gradle", "gemfile", "composer.json",
-                }:
-                    result["has_dependency_manifest"] = True
-                if (
-                    basename in {"tsconfig.json", "mypy.ini", "ruff.toml", ".ruff.toml", ".flake8", "pyrightconfig.json"}
-                    or basename.startswith((".eslintrc", ".prettierrc"))
-                ):
-                    result["has_lint_or_typing"] = True
-                if lower_path.endswith(_SOURCE_EXTENSIONS):
-                    result["source_file_count"] += 1
+            tree_data = tree_resp.json() or {}
+            items = tree_data.get("tree", []) or []
+            paths = [
+                str(item.get("path", ""))
+                for item in items
+                if isinstance(item, dict) and item.get("type") in ("blob", None)
+            ]
+            _apply_tree_paths(result, paths)
+            if tree_data.get("truncated"):
+                need_contents_fallback = True
+        elif tree_resp.status_code != 409:
+            need_contents_fallback = True
     except requests.RequestException as e:
         logger.warning("Tree fetch failed for %s/%s: %s", clean_owner, clean_repo, e)
+
+    if need_contents_fallback:
+        contents_url = f"{GITHUB_API_BASE}/repos/{clean_owner}/{clean_repo}/contents"
+        try:
+            c_resp = _session.get(contents_url, headers=headers, timeout=8)
+            if c_resp.status_code == 403:
+                result["rate_limited"] = True
+                return result
+            if c_resp.status_code == 200:
+                c_items = c_resp.json() or []
+                if isinstance(c_items, list):
+                    tree_ok = True
+                    _apply_tree_paths(
+                        result,
+                        [str(item.get("path") or item.get("name") or "") for item in c_items if isinstance(item, dict)],
+                    )
+        except requests.RequestException as e:
+            logger.warning("Contents fallback failed for %s/%s: %s", clean_owner, clean_repo, e)
 
     # 2. README Structural Audit
     readme_text = get_repo_readme_preview(clean_owner, clean_repo, token=token, max_length=6000)
@@ -402,7 +440,9 @@ def inspect_repo_engineering(
     commits_url = f"{GITHUB_API_BASE}/repos/{clean_owner}/{clean_repo}/commits"
     try:
         commits_resp = _session.get(commits_url, headers=headers, params={"per_page": 30}, timeout=10)
-        if commits_resp.status_code == 200:
+        if commits_resp.status_code == 403:
+            result["rate_limited"] = True
+        elif commits_resp.status_code == 200:
             commits_data = commits_resp.json()
             if isinstance(commits_data, list) and commits_data:
                 commits_ok = True
@@ -504,11 +544,13 @@ def fetch_complete_github_data(
     )
 
     # Rate-budgeted deep inspection of top non-empty original repos
+    # Account for API calls already spent after get_user_profile (repos list + per-repo languages)
+    spent_calls = 1 + len(repos_to_inspect)
     remaining_raw = profile.get("_rate_limit_remaining") if isinstance(profile, dict) else None
     remaining: Optional[int] = None
     if remaining_raw is not None:
         try:
-            remaining = int(remaining_raw)
+            remaining = max(0, int(remaining_raw) - spent_calls)
         except (TypeError, ValueError):
             remaining = None
 
@@ -527,12 +569,16 @@ def fetch_complete_github_data(
         deep_candidates = [r for r in top_repos if r.get("name") and r.get("size", 1) > 0][:deep_budget]
         for r in deep_candidates:
             r_name = r["name"]
-            deep_inspections[r_name] = inspect_repo_engineering(
+            insp = inspect_repo_engineering(
                 username,
                 r_name,
                 default_branch=r.get("default_branch") or "main",
                 token=token,
             )
+            if insp.get("rate_limited"):
+                deep_inspection_status = "budget_capped" if deep_inspections else "skipped_rate_limit"
+                break
+            deep_inspections[r_name] = insp
 
     return {
         "profile": profile,

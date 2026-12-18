@@ -518,6 +518,10 @@ else:
         st.caption("You can speak using your microphone, type directly, or combine both.")
 
         ans_key = f"answer_text_q_{curr_q['id']}"
+        pending_ans_key = f"_pending_answer_text_q_{curr_q['id']}"
+        if pending_ans_key in st.session_state:
+            st.session_state[ans_key] = st.session_state.pop(pending_ans_key)
+            st.session_state["candidate_answers"][curr_q['id']] = st.session_state[ans_key]
         saved_text = st.session_state["candidate_answers"].get(curr_q['id'], "")
         if ans_key not in st.session_state:
             st.session_state[ans_key] = saved_text
@@ -613,7 +617,7 @@ else:
                                 if resp.text:
                                     candidate_text = resp.text.strip()
                                     st.session_state["candidate_answers"][curr_q['id']] = candidate_text
-                                    st.session_state[ans_key] = candidate_text
+                                    st.session_state[pending_ans_key] = candidate_text
                                     st.success("Audio auto-transcribed!")
                         except Exception as e:
                             audio_blocked = True
