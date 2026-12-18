@@ -293,6 +293,23 @@ if st.session_state.get("lc_stats") and st.session_state.get("leetcode_audit"):
     with col_prof:
         u_esc = html.escape(str(stats.get('username', '')))
         u_url_esc = html.escape(f"https://leetcode.com/{stats.get('username', '')}")
+        contest = stats.get("contest") or {}
+        contest_pill = (
+            f"<span class='stat-pill' style='border-color:#6366f1; color:#a5b4fc; font-weight:700;'>Contest Rating: {contest.get('rating', 0):.0f}</span>"
+            if contest.get("rating", 0) > 0
+            else ""
+        )
+        recent_30d = int(stats.get("submissions_last_30d") or 0)
+        recent_pill = (
+            f"<span class='stat-pill'>Last 30d ACs: <b>{recent_30d}</b></span>"
+            if "submissions_last_30d" in stats
+            else ""
+        )
+        lang_pill = (
+            f"<span class='stat-pill'>Lang: {html.escape(str(stats['primary_lang_used']))}</span>"
+            if stats.get("primary_lang_used")
+            else ""
+        )
         st.markdown(f"""
 <div style="background:#161b22; border:1px solid #30363d; border-radius:14px; padding:1.5rem; margin-bottom:1rem;">
     <div style="font-size:1.5rem; font-weight:800; color:#f8fafc; margin-bottom:0.3rem;">
@@ -302,6 +319,7 @@ if st.session_state.get("lc_stats") and st.session_state.get("leetcode_audit"):
     <div style="margin-bottom:0.8rem;">
         <span class="stat-pill" style="border-color:#f59e0b; color:#f59e0b; font-weight:700;">Global Rank: #{stats.get('ranking', 0):,}</span>
         <span class="stat-pill">Total Solved: <b>{stats['total_solved']}</b></span>
+        {contest_pill} {recent_pill} {lang_pill}
     </div>
     <div>
         <span class="stat-pill pill-easy">🟢 Easy: {stats['easy_solved']}</span>
@@ -426,6 +444,22 @@ if st.session_state.get("lc_stats") and st.session_state.get("leetcode_audit"):
 </div>
 """, unsafe_allow_html=True)
 
+        sub_cov = audit.get("sub_pattern_coverage") or {}
+        if sub_cov and (stats.get("raw_tag_counts") or any(v.get("solved", 0) > 0 for v in sub_cov.values())):
+            st.markdown("<br>", unsafe_allow_html=True)
+            st.markdown("#### Sub-Pattern Mastery & Blind Spots")
+            sp_badges = []
+            for sp_name, sp_info in sub_cov.items():
+                sp_status = sp_info.get("status", "Blind Spot")
+                sp_solved = int(sp_info.get("solved", 0))
+                border_c = "#22c55e" if sp_status == "Strong" else "#f59e0b" if sp_status == "Developing" else "#ef4444"
+                text_c = "#4ade80" if sp_status == "Strong" else "#fbbf24" if sp_status == "Developing" else "#f87171"
+                sp_badges.append(
+                    f"<span class='stat-pill' style='border-color:{border_c};color:{text_c};'>"
+                    f"{html.escape(sp_name)}: {sp_solved} ({html.escape(sp_status)})</span>"
+                )
+            st.markdown(f"<div style='line-height:2.2;'>{''.join(sp_badges)}</div>", unsafe_allow_html=True)
+
     # ══════════════════════════════════════════════════════════════════════════
     # TAB 3: Targeted Placement Roadmaps
     # ══════════════════════════════════════════════════════════════════════════
@@ -449,14 +483,20 @@ if st.session_state.get("lc_stats") and st.session_state.get("leetcode_audit"):
             p_pillar = html.escape(str(prob.get("pillar") or ""))
             p_diff = html.escape(str(prob.get("difficulty") or ""))
             p_pattern = html.escape(str(prob.get("pattern") or ""))
+            p_sub = html.escape(str(prob.get("sub_pattern") or ""))
+            p_reason = html.escape(str(prob.get("priority_reason") or ""))
+            sub_pill = f"<span class='stat-pill'>{p_sub}</span>" if p_sub else ""
+            reason_html = f"<div style='color:#a5b4fc; font-size:0.8rem; margin-top:0.2rem;'>Priority: {p_reason}</div>" if p_reason else ""
             st.markdown(f"""
 <div class="problem-card">
     <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap;">
         <div>
             <a class="problem-title" href="{p_url}" target="_blank" rel="noopener noreferrer">{p_name} ↗</a>
             <div style="color:#94a3b8; font-size:0.85rem; margin-top:0.3rem;">Pillar: <b>{p_pillar}</b></div>
+            {reason_html}
         </div>
         <div>
+            {sub_pill}
             <span class="stat-pill {diff_pill}">{p_diff}</span>
         </div>
     </div>

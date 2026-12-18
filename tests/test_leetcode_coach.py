@@ -182,3 +182,70 @@ class TestLeetCodePDFGeneration:
         assert isinstance(pdf_bytes, bytes)
         assert len(pdf_bytes) > 1000
         assert pdf_bytes.startswith(b"%PDF")
+
+
+def test_fetch_leetcode_stats_parses_contest_and_recent_submissions():
+    from unittest.mock import patch, MagicMock
+    from datetime import datetime, timezone
+    from utils.leetcode_coach import fetch_leetcode_stats
+
+    recent_ts = str(int(datetime.now(timezone.utc).timestamp()) - 86400)
+    mock_body = {"data": {
+        "matchedUser": {
+            "username": "algo_dev",
+            "profile": {"ranking": 42000, "reputation": 10},
+            "submitStats": {"acSubmissionNum": [
+                {"difficulty": "All", "count": 120},
+                {"difficulty": "Easy", "count": 40},
+                {"difficulty": "Medium", "count": 65},
+                {"difficulty": "Hard", "count": 15},
+            ]},
+            "tagProblemCounts": {
+                "fundamental": [{"tagName": "Array", "problemsSolved": 50}, {"tagName": "String", "problemsSolved": 40}],
+                "intermediate": [{"tagName": "Dynamic Programming", "problemsSolved": 18}],
+                "advanced": [{"tagName": "Union-Find", "problemsSolved": 0}],
+            },
+        },
+        "userContestRanking": {"rating": 1725.4, "attendedContestsCount": 12, "topPercentage": 9.8},
+        "recentAcSubmissionList": [{"title": "Two Sum", "titleSlug": "two-sum", "timestamp": recent_ts, "lang": "python3"}],
+    }}
+    with patch("utils.leetcode_coach._session.post", return_value=MagicMock(status_code=200, json=lambda: mock_body)):
+        stats = fetch_leetcode_stats("algo_dev")
+    assert stats["contest"]["rating"] == 1725.4
+    assert stats["submissions_last_30d"] == 1
+    assert "Two Sum" in stats["recent_titles"]
+
+
+def test_fetch_leetcode_stats_handles_null_contest_and_recent():
+    from unittest.mock import patch, MagicMock
+    from utils.leetcode_coach import fetch_leetcode_stats
+
+    mock_body = {"data": {
+        "matchedUser": {
+            "username": "quiet_dev", "profile": {"ranking": 0, "reputation": 0},
+            "submitStats": {"acSubmissionNum": [{"difficulty": "All", "count": 10}, {"difficulty": "Easy", "count": 10}, {"difficulty": "Medium", "count": 0}, {"difficulty": "Hard", "count": 0}]},
+            "tagProblemCounts": {"fundamental": [], "intermediate": [], "advanced": []},
+        },
+        "userContestRanking": None,
+        "recentAcSubmissionList": None,
+    }}
+    with patch("utils.leetcode_coach._session.post", return_value=MagicMock(status_code=200, json=lambda: mock_body)):
+        stats = fetch_leetcode_stats("quiet_dev")
+    assert stats["contest"]["rating"] == 0.0
+    assert stats["recent_titles"] == []
+
+
+def test_roadmap_excludes_recently_solved_and_adds_priority_reason():
+    stats = {
+        "total_solved": 50, "easy_solved": 30, "medium_solved": 18, "hard_solved": 2, "ranking": 200000,
+        "pillar_counts": {"Arrays & Hashing": 30, "Dynamic Programming & Recursion": 2},
+        "raw_tag_counts": {"array": 30, "dynamic programming": 2},
+        "recent_titles": ["Two Sum"],
+    }
+    audit = audit_algorithmic_readiness(stats)
+    assert "sub_pattern_coverage" in audit
+    assert "deinflated_pillar_counts" in audit
+    roadmap = generate_practice_roadmap(stats, track="FAANG / Big Tech 75")
+    assert all(p["name"] != "Two Sum" for p in roadmap)
+    assert all("priority_reason" in p for p in roadmap)
+

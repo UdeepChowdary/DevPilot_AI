@@ -9,6 +9,8 @@ import os
 import re
 import json
 import logging
+from collections import Counter
+from datetime import datetime, timezone
 from typing import Dict, List, Any, Optional
 import requests
 from requests.adapters import HTTPAdapter
@@ -47,6 +49,8 @@ TAG_TO_PILLAR_MAP = {
     "tree": "Trees & Binary Search Trees",
     "binary tree": "Trees & Binary Search Trees",
     "binary search tree": "Trees & Binary Search Trees",
+    "trie": "Trees & Binary Search Trees",
+    "monotonic stack": "Arrays & Hashing",
     "breadth-first search": "Graphs, BFS & DFS",
     "depth-first search": "Graphs, BFS & DFS",
     "graph": "Graphs, BFS & DFS",
@@ -63,41 +67,48 @@ TAG_TO_PILLAR_MAP = {
     "backtracking": "Backtracking & Greedy",
     "greedy": "Backtracking & Greedy",
     "game theory": "Backtracking & Greedy",
+    "bit manipulation": "Backtracking & Greedy",
 }
 
 # ─── Curated Practice Roadmaps by Track ──────────────────────────────────────
 ROADMAP_TRACKS = {
     "FAANG / Big Tech 75": [
-        {"name": "Two Sum", "difficulty": "Easy", "pillar": "Arrays & Hashing", "pattern": "HashMap complement lookup in O(N)", "url": "https://leetcode.com/problems/two-sum/"},
-        {"name": "Best Time to Buy and Sell Stock", "difficulty": "Easy", "pillar": "Two Pointers & Sliding Window", "pattern": "Sliding Window / Single pass tracking min price", "url": "https://leetcode.com/problems/best-time-to-buy-and-sell-stock/"},
-        {"name": "Longest Substring Without Repeating Characters", "difficulty": "Medium", "pillar": "Two Pointers & Sliding Window", "pattern": "Dynamic sliding window with character index hash", "url": "https://leetcode.com/problems/longest-substring-without-repeating-characters/"},
-        {"name": "3Sum", "difficulty": "Medium", "pillar": "Two Pointers & Sliding Window", "pattern": "Sort array + Two-pointer scan with duplicate skipping", "url": "https://leetcode.com/problems/3sum/"},
-        {"name": "Search in Rotated Sorted Array", "difficulty": "Medium", "pillar": "Binary Search & Divide/Conquer", "pattern": "Modified binary search finding monotonic half", "url": "https://leetcode.com/problems/search-in-rotated-sorted-array/"},
-        {"name": "Invert Binary Tree", "difficulty": "Easy", "pillar": "Trees & Binary Search Trees", "pattern": "Recursive depth-first swap of left and right subtrees", "url": "https://leetcode.com/problems/invert-binary-tree/"},
-        {"name": "Validate Binary Search Tree", "difficulty": "Medium", "pillar": "Trees & Binary Search Trees", "pattern": "DFS maintaining valid (low, high) range boundaries", "url": "https://leetcode.com/problems/validate-binary-search-tree/"},
-        {"name": "Number of Islands", "difficulty": "Medium", "pillar": "Graphs, BFS & DFS", "pattern": "Grid traversal with DFS/BFS sink marking", "url": "https://leetcode.com/problems/number-of-islands/"},
-        {"name": "Clone Graph", "difficulty": "Medium", "pillar": "Graphs, BFS & DFS", "pattern": "BFS/DFS with visited HashMap mapping old node to clone", "url": "https://leetcode.com/problems/clone-graph/"},
-        {"name": "Coin Change", "difficulty": "Medium", "pillar": "Dynamic Programming & Recursion", "pattern": "Bottom-up 1D DP tabulating minimum coins for amount", "url": "https://leetcode.com/problems/coin-change/"},
-        {"name": "Longest Increasing Subsequence", "difficulty": "Medium", "pillar": "Dynamic Programming & Recursion", "pattern": "DP with binary search (Patience Sorting) in O(N log N)", "url": "https://leetcode.com/problems/longest-increasing-subsequence/"},
-        {"name": "Top K Frequent Elements", "difficulty": "Medium", "pillar": "Heaps & Priority Queues", "pattern": "Min-Heap of size K or Bucket Sort in O(N)", "url": "https://leetcode.com/problems/top-k-frequent-elements/"},
-        {"name": "Find Median from Data Stream", "difficulty": "Hard", "pillar": "Heaps & Priority Queues", "pattern": "Dual balanced heaps (Max-Heap for lower, Min-Heap for upper)", "url": "https://leetcode.com/problems/find-median-from-data-stream/"},
-        {"name": "Word Search", "difficulty": "Medium", "pillar": "Backtracking & Greedy", "pattern": "Backtracking with in-place cell mutation to avoid extra space", "url": "https://leetcode.com/problems/word-search/"},
+        {"name": "Two Sum", "difficulty": "Easy", "pillar": "Arrays & Hashing", "sub_pattern": "HashMap Lookup", "pattern": "HashMap complement lookup in O(N)", "url": "https://leetcode.com/problems/two-sum/"},
+        {"name": "Best Time to Buy and Sell Stock", "difficulty": "Easy", "pillar": "Two Pointers & Sliding Window", "sub_pattern": "Sliding Window", "pattern": "Sliding Window / Single pass tracking min price", "url": "https://leetcode.com/problems/best-time-to-buy-and-sell-stock/"},
+        {"name": "Longest Substring Without Repeating Characters", "difficulty": "Medium", "pillar": "Two Pointers & Sliding Window", "sub_pattern": "Sliding Window", "pattern": "Dynamic sliding window with character index hash", "url": "https://leetcode.com/problems/longest-substring-without-repeating-characters/"},
+        {"name": "3Sum", "difficulty": "Medium", "pillar": "Two Pointers & Sliding Window", "sub_pattern": "Two Pointers", "pattern": "Sort array + Two-pointer scan with duplicate skipping", "url": "https://leetcode.com/problems/3sum/"},
+        {"name": "Daily Temperatures", "difficulty": "Medium", "pillar": "Arrays & Hashing", "sub_pattern": "Monotonic Stack", "pattern": "Monotonic decreasing stack to find next warmer day in O(N)", "url": "https://leetcode.com/problems/daily-temperatures/"},
+        {"name": "Merge Intervals", "difficulty": "Medium", "pillar": "Arrays & Hashing", "sub_pattern": "Intervals", "pattern": "Sort by start time and greedily merge overlapping intervals", "url": "https://leetcode.com/problems/merge-intervals/"},
+        {"name": "Search in Rotated Sorted Array", "difficulty": "Medium", "pillar": "Binary Search & Divide/Conquer", "sub_pattern": "Binary Search", "pattern": "Modified binary search finding monotonic half", "url": "https://leetcode.com/problems/search-in-rotated-sorted-array/"},
+        {"name": "Invert Binary Tree", "difficulty": "Easy", "pillar": "Trees & Binary Search Trees", "sub_pattern": "Tree DFS", "pattern": "Recursive depth-first swap of left and right subtrees", "url": "https://leetcode.com/problems/invert-binary-tree/"},
+        {"name": "Validate Binary Search Tree", "difficulty": "Medium", "pillar": "Trees & Binary Search Trees", "sub_pattern": "BST Validation", "pattern": "DFS maintaining valid (low, high) range boundaries", "url": "https://leetcode.com/problems/validate-binary-search-tree/"},
+        {"name": "Implement Trie (Prefix Tree)", "difficulty": "Medium", "pillar": "Trees & Binary Search Trees", "sub_pattern": "Trie", "pattern": "Prefix tree nodes with fixed alphabet children and end-of-word flag", "url": "https://leetcode.com/problems/implement-trie-prefix-tree/"},
+        {"name": "Number of Islands", "difficulty": "Medium", "pillar": "Graphs, BFS & DFS", "sub_pattern": "Grid BFS/DFS", "pattern": "Grid traversal with DFS/BFS sink marking", "url": "https://leetcode.com/problems/number-of-islands/"},
+        {"name": "Clone Graph", "difficulty": "Medium", "pillar": "Graphs, BFS & DFS", "sub_pattern": "Graph Traversal", "pattern": "BFS/DFS with visited HashMap mapping old node to clone", "url": "https://leetcode.com/problems/clone-graph/"},
+        {"name": "Course Schedule", "difficulty": "Medium", "pillar": "Graphs, BFS & DFS", "sub_pattern": "Topological Sort", "pattern": "Cycle detection via Kahn's BFS topological sort or 3-color DFS", "url": "https://leetcode.com/problems/course-schedule/"},
+        {"name": "Redundant Connection", "difficulty": "Medium", "pillar": "Graphs, BFS & DFS", "sub_pattern": "Union-Find", "pattern": "Disjoint Set Union (Union-Find) with path compression", "url": "https://leetcode.com/problems/redundant-connection/"},
+        {"name": "Network Delay Time", "difficulty": "Medium", "pillar": "Graphs, BFS & DFS", "sub_pattern": "Shortest Path", "pattern": "Dijkstra's shortest path using a min-heap priority queue", "url": "https://leetcode.com/problems/network-delay-time/"},
+        {"name": "Coin Change", "difficulty": "Medium", "pillar": "Dynamic Programming & Recursion", "sub_pattern": "Dynamic Programming", "pattern": "Bottom-up 1D DP tabulating minimum coins for amount", "url": "https://leetcode.com/problems/coin-change/"},
+        {"name": "Longest Increasing Subsequence", "difficulty": "Medium", "pillar": "Dynamic Programming & Recursion", "sub_pattern": "Dynamic Programming", "pattern": "DP with binary search (Patience Sorting) in O(N log N)", "url": "https://leetcode.com/problems/longest-increasing-subsequence/"},
+        {"name": "Top K Frequent Elements", "difficulty": "Medium", "pillar": "Heaps & Priority Queues", "sub_pattern": "Heap / Bucket Sort", "pattern": "Min-Heap of size K or Bucket Sort in O(N)", "url": "https://leetcode.com/problems/top-k-frequent-elements/"},
+        {"name": "Find Median from Data Stream", "difficulty": "Hard", "pillar": "Heaps & Priority Queues", "sub_pattern": "Dual Heaps", "pattern": "Dual balanced heaps (Max-Heap for lower, Min-Heap for upper)", "url": "https://leetcode.com/problems/find-median-from-data-stream/"},
+        {"name": "Word Search", "difficulty": "Medium", "pillar": "Backtracking & Greedy", "sub_pattern": "Backtracking", "pattern": "Backtracking with in-place cell mutation to avoid extra space", "url": "https://leetcode.com/problems/word-search/"},
     ],
     "FinTech & Low-Latency": [
-        {"name": "Trapping Rain Water", "difficulty": "Hard", "pillar": "Two Pointers & Sliding Window", "pattern": "Two pointers from opposite ends tracking leftMax and rightMax", "url": "https://leetcode.com/problems/trapping-rain-water/"},
-        {"name": "Sliding Window Maximum", "difficulty": "Hard", "pillar": "Two Pointers & Sliding Window", "pattern": "Monotonic decreasing Deque in O(N) runtime", "url": "https://leetcode.com/problems/sliding-window-maximum/"},
-        {"name": "LRU Cache", "difficulty": "Medium", "pillar": "Arrays & Hashing", "pattern": "Doubly Linked List + HashMap for O(1) get and put", "url": "https://leetcode.com/problems/lru-cache/"},
-        {"name": "Merge K Sorted Lists", "difficulty": "Hard", "pillar": "Heaps & Priority Queues", "pattern": "Min-Heap of list heads or Divide & Conquer merge", "url": "https://leetcode.com/problems/merge-k-sorted-lists/"},
-        {"name": "Course Schedule II", "difficulty": "Medium", "pillar": "Graphs, BFS & DFS", "pattern": "Topological Sort via Kahn's BFS algorithm with in-degrees", "url": "https://leetcode.com/problems/course-schedule-ii/"},
-        {"name": "Maximum Subarray", "difficulty": "Medium", "pillar": "Dynamic Programming & Recursion", "pattern": "Kadane's Algorithm tracking current and global max in O(N)", "url": "https://leetcode.com/problems/maximum-subarray/"},
+        {"name": "Trapping Rain Water", "difficulty": "Hard", "pillar": "Two Pointers & Sliding Window", "sub_pattern": "Two Pointers", "pattern": "Two pointers from opposite ends tracking leftMax and rightMax", "url": "https://leetcode.com/problems/trapping-rain-water/"},
+        {"name": "Sliding Window Maximum", "difficulty": "Hard", "pillar": "Two Pointers & Sliding Window", "sub_pattern": "Monotonic Deque", "pattern": "Monotonic decreasing Deque in O(N) runtime", "url": "https://leetcode.com/problems/sliding-window-maximum/"},
+        {"name": "LRU Cache", "difficulty": "Medium", "pillar": "Arrays & Hashing", "sub_pattern": "HashMap + DLL", "pattern": "Doubly Linked List + HashMap for O(1) get and put", "url": "https://leetcode.com/problems/lru-cache/"},
+        {"name": "Merge K Sorted Lists", "difficulty": "Hard", "pillar": "Heaps & Priority Queues", "sub_pattern": "Min-Heap Merge", "pattern": "Min-Heap of list heads or Divide & Conquer merge", "url": "https://leetcode.com/problems/merge-k-sorted-lists/"},
+        {"name": "Course Schedule II", "difficulty": "Medium", "pillar": "Graphs, BFS & DFS", "sub_pattern": "Topological Sort", "pattern": "Topological Sort via Kahn's BFS algorithm with in-degrees", "url": "https://leetcode.com/problems/course-schedule-ii/"},
+        {"name": "Maximum Subarray", "difficulty": "Medium", "pillar": "Dynamic Programming & Recursion", "sub_pattern": "Dynamic Programming", "pattern": "Kadane's Algorithm tracking current and global max in O(N)", "url": "https://leetcode.com/problems/maximum-subarray/"},
     ],
     "Placement Sprint (Foundations)": [
-        {"name": "Contains Duplicate", "difficulty": "Easy", "pillar": "Arrays & Hashing", "pattern": "HashSet set membership checking", "url": "https://leetcode.com/problems/contains-duplicate/"},
-        {"name": "Valid Anagram", "difficulty": "Easy", "pillar": "Arrays & Hashing", "pattern": "Fixed-size frequency array of 26 characters", "url": "https://leetcode.com/problems/valid-anagram/"},
-        {"name": "Valid Palindrome", "difficulty": "Easy", "pillar": "Two Pointers & Sliding Window", "pattern": "Two pointers converging inward skipping non-alphanumeric", "url": "https://leetcode.com/problems/valid-palindrome/"},
-        {"name": "Binary Search", "difficulty": "Easy", "pillar": "Binary Search & Divide/Conquer", "pattern": "Standard binary search with integer overflow guard `mid = l + (r-l)//2`", "url": "https://leetcode.com/problems/binary-search/"},
-        {"name": "Maximum Depth of Binary Tree", "difficulty": "Easy", "pillar": "Trees & Binary Search Trees", "pattern": "DFS `1 + max(depth(left), depth(right))`", "url": "https://leetcode.com/problems/maximum-depth-of-binary-tree/"},
-        {"name": "Climbing Stairs", "difficulty": "Easy", "pillar": "Dynamic Programming & Recursion", "pattern": "Fibonacci DP state transition with two rolling variables", "url": "https://leetcode.com/problems/climbing-stairs/"},
+        {"name": "Contains Duplicate", "difficulty": "Easy", "pillar": "Arrays & Hashing", "sub_pattern": "HashSet", "pattern": "HashSet set membership checking", "url": "https://leetcode.com/problems/contains-duplicate/"},
+        {"name": "Valid Anagram", "difficulty": "Easy", "pillar": "Arrays & Hashing", "sub_pattern": "Frequency Map", "pattern": "Fixed-size frequency array of 26 characters", "url": "https://leetcode.com/problems/valid-anagram/"},
+        {"name": "Valid Palindrome", "difficulty": "Easy", "pillar": "Two Pointers & Sliding Window", "sub_pattern": "Two Pointers", "pattern": "Two pointers converging inward skipping non-alphanumeric", "url": "https://leetcode.com/problems/valid-palindrome/"},
+        {"name": "Binary Search", "difficulty": "Easy", "pillar": "Binary Search & Divide/Conquer", "sub_pattern": "Binary Search", "pattern": "Standard binary search with integer overflow guard `mid = l + (r-l)//2`", "url": "https://leetcode.com/problems/binary-search/"},
+        {"name": "Maximum Depth of Binary Tree", "difficulty": "Easy", "pillar": "Trees & Binary Search Trees", "sub_pattern": "Tree DFS", "pattern": "DFS `1 + max(depth(left), depth(right))`", "url": "https://leetcode.com/problems/maximum-depth-of-binary-tree/"},
+        {"name": "Climbing Stairs", "difficulty": "Easy", "pillar": "Dynamic Programming & Recursion", "sub_pattern": "Dynamic Programming", "pattern": "Fibonacci DP state transition with two rolling variables", "url": "https://leetcode.com/problems/climbing-stairs/"},
     ],
 }
 
@@ -169,6 +180,18 @@ def fetch_leetcode_stats(username: str) -> Dict[str, Any]:
                 }
             }
         }
+        userContestRanking(username: $username) {
+            rating
+            attendedContestsCount
+            topPercentage
+            globalRanking
+        }
+        recentAcSubmissionList(username: $username, limit: 20) {
+            title
+            titleSlug
+            timestamp
+            lang
+        }
     }
     """
 
@@ -192,13 +215,14 @@ def fetch_leetcode_stats(username: str) -> Dict[str, Any]:
     if response.status_code != 200:
         raise RuntimeError(f"LeetCode API returned status {response.status_code}.")
 
-    body = response.json()
-    user_data = body.get("data", {}).get("matchedUser")
+    body = response.json() or {}
+    data = body.get("data") or {}
+    user_data = data.get("matchedUser")
     if not user_data:
         raise ValueError(f"LeetCode user '{clean_user}' not found. Please verify the handle spelling.")
 
     # Parse difficulty counts
-    sub_nums = user_data.get("submitStats", {}).get("acSubmissionNum", [])
+    sub_nums = (user_data.get("submitStats") or {}).get("acSubmissionNum") or []
     diff_map = {item["difficulty"]: item["count"] for item in sub_nums}
 
     total_solved = diff_map.get("All", 0)
@@ -208,11 +232,11 @@ def fetch_leetcode_stats(username: str) -> Dict[str, Any]:
 
     # Aggregate tag counts across all 8 pillars
     pillar_counts = {p: 0 for p in ALGORITHMIC_PILLARS}
-    raw_tag_counts = {}
+    raw_tag_counts: Dict[str, int] = {}
 
     tags_obj = user_data.get("tagProblemCounts") or {}
     for level in ("fundamental", "intermediate", "advanced"):
-        for item in tags_obj.get(level, []):
+        for item in (tags_obj.get(level) or []):
             t_name = (item.get("tagName") or "").lower()
             p_solved = item.get("problemsSolved", 0)
             raw_tag_counts[t_name] = raw_tag_counts.get(t_name, 0) + p_solved
@@ -226,16 +250,70 @@ def fetch_leetcode_stats(username: str) -> Dict[str, Any]:
     if sum(pillar_counts.values()) == 0 and total_solved > 0:
         pillar_counts = _estimate_pillar_distribution(total_solved, easy_solved, medium_solved, hard_solved)
 
+    # Contest telemetry (nullable if user never entered contests)
+    contest_raw = data.get("userContestRanking") or {}
+    contest = {
+        "rating": round(float(contest_raw.get("rating") or 0.0), 1),
+        "attended": int(contest_raw.get("attendedContestsCount") or 0),
+        "top_pct": round(float(contest_raw.get("topPercentage") or 0.0), 1),
+    }
+
+    # Recent accepted submissions & recency cadence
+    recent_raw = data.get("recentAcSubmissionList") or []
+    now_ts = datetime.now(timezone.utc).timestamp()
+    submissions_last_7d = 0
+    submissions_last_30d = 0
+    recent_titles: List[str] = []
+    lang_counter: Counter = Counter()
+    recent_submissions: List[Dict[str, Any]] = []
+
+    for sub in recent_raw:
+        if not isinstance(sub, dict):
+            continue
+        title = str(sub.get("title") or "").strip()
+        lang = str(sub.get("lang") or "").strip()
+        ts_val = 0.0
+        try:
+            ts_val = float(sub.get("timestamp") or 0)
+        except (TypeError, ValueError):
+            ts_val = 0.0
+
+        if title and title not in recent_titles:
+            recent_titles.append(title)
+        if lang:
+            lang_counter[lang] += 1
+        if ts_val > 0:
+            age_days = (now_ts - ts_val) / 86400.0
+            if 0 <= age_days <= 7.0:
+                submissions_last_7d += 1
+            if 0 <= age_days <= 30.0:
+                submissions_last_30d += 1
+
+        recent_submissions.append({
+            "title": title,
+            "titleSlug": sub.get("titleSlug", ""),
+            "timestamp": int(ts_val) if ts_val else 0,
+            "lang": lang,
+        })
+
+    primary_lang_used = lang_counter.most_common(1)[0][0] if lang_counter else ""
+
     return {
         "username": user_data.get("username", clean_user),
-        "ranking": user_data.get("profile", {}).get("ranking", 0),
-        "reputation": user_data.get("profile", {}).get("reputation", 0),
+        "ranking": (user_data.get("profile") or {}).get("ranking", 0),
+        "reputation": (user_data.get("profile") or {}).get("reputation", 0),
         "total_solved": total_solved,
         "easy_solved": easy_solved,
         "medium_solved": medium_solved,
         "hard_solved": hard_solved,
         "pillar_counts": pillar_counts,
         "raw_tag_counts": raw_tag_counts,
+        "contest": contest,
+        "recent_submissions": recent_submissions,
+        "submissions_last_7d": submissions_last_7d,
+        "submissions_last_30d": submissions_last_30d,
+        "recent_titles": recent_titles,
+        "primary_lang_used": primary_lang_used,
     }
 
 
@@ -256,6 +334,62 @@ def _estimate_pillar_distribution(total: int, easy: int, med: int, hard: int) ->
 
 # ─── 2. Algorithmic Readiness Scoring Engine (0–100) ──────────────────────────
 
+_SUB_PATTERN_TAGS = {
+    "Union-Find": ("union-find",),
+    "Topological Sort": ("topological sort",),
+    "Shortest Path": ("shortest path",),
+    "Monotonic Stack": ("monotonic stack",),
+    "Trie": ("trie",),
+    "Dynamic Programming / Memoization": ("dynamic programming", "memoization"),
+    "Bit Manipulation": ("bit manipulation",),
+    "Backtracking": ("backtracking",),
+}
+
+
+def _compute_deinflated_pillars(stats: Dict[str, Any]) -> Dict[str, int]:
+    """Dampen multi-tag inflation within each pillar using raw_tag_counts when present."""
+    pillar_counts = stats.get("pillar_counts", {})
+    raw_tags = stats.get("raw_tag_counts") or {}
+    total = int(stats.get("total_solved", 0) or 0)
+
+    if not raw_tags:
+        return {p: int(pillar_counts.get(p, 0)) for p in ALGORITHMIC_PILLARS}
+
+    grouped: Dict[str, List[int]] = {p: [] for p in ALGORITHMIC_PILLARS}
+    for tag, count in raw_tags.items():
+        pillar = TAG_TO_PILLAR_MAP.get(str(tag).lower())
+        if pillar and count:
+            grouped[pillar].append(int(count))
+
+    deinflated: Dict[str, int] = {}
+    for p in ALGORITHMIC_PILLARS:
+        vals = sorted(grouped[p], reverse=True)
+        if vals:
+            dampened = round(vals[0] + 0.35 * sum(vals[1:]))
+            if total > 0:
+                dampened = min(dampened, max(total, vals[0]))
+            deinflated[p] = dampened
+        else:
+            deinflated[p] = int(pillar_counts.get(p, 0))
+    return deinflated
+
+
+def _compute_sub_pattern_coverage(raw_tag_counts: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """Compute sub-pattern mastery & blind-spot diagnostics from raw LeetCode tag counts."""
+    coverage: Dict[str, Dict[str, Any]] = {}
+    lower_tags = {str(k).lower(): int(v or 0) for k, v in (raw_tag_counts or {}).items()}
+    for label, tag_keys in _SUB_PATTERN_TAGS.items():
+        solved = sum(lower_tags.get(tk, 0) for tk in tag_keys)
+        if solved >= 5:
+            status = "Strong"
+        elif solved >= 1:
+            status = "Developing"
+        else:
+            status = "Blind Spot"
+        coverage[label] = {"solved": solved, "status": status}
+    return coverage
+
+
 def audit_algorithmic_readiness(stats: Dict[str, Any]) -> Dict[str, Any]:
     """
     Computes a normalized Algorithmic Readiness Score (0–100) across 5 core dimensions:
@@ -263,37 +397,35 @@ def audit_algorithmic_readiness(stats: Dict[str, Any]) -> Dict[str, Any]:
     2. Pillar Balance & Breadth (25 pts)
     3. Advanced Data Structure Depth (20 pts)
     4. Difficulty Calibration & Ratio (15 pts)
-    5. Global Standing & Consistency (10 pts)
+    5. Global Standing, Contest Rating & Consistency (10 pts)
     """
     total = stats.get("total_solved", 0)
     easy = stats.get("easy_solved", 0)
     medium = stats.get("medium_solved", 0)
     hard = stats.get("hard_solved", 0)
     ranking = stats.get("ranking", 0)
-    pillar_counts = stats.get("pillar_counts", {})
+    raw_tag_counts = stats.get("raw_tag_counts") or {}
+    deinflated_pillars = _compute_deinflated_pillars(stats)
+    sub_pattern_coverage = _compute_sub_pattern_coverage(raw_tag_counts)
 
     # 1. Volume & Difficulty Points (up to 30 pts)
-    # Target for competitive placement: ~150+ problems with heavy medium weight
     weighted_pts = (easy * 1.0) + (medium * 2.5) + (hard * 5.0)
     dim1_score = min(round((weighted_pts / 350.0) * 30), 30)
 
-    # 2. Pillar Balance & Breadth (up to 25 pts)
-    # Check how many of the 8 pillars have at least 5 problems solved
-    active_pillars = sum(1 for p in ALGORITHMIC_PILLARS if pillar_counts.get(p, 0) >= 5)
+    # 2. Pillar Balance & Breadth (up to 25 pts) using de-inflated pillar counts
+    active_pillars = sum(1 for p in ALGORITHMIC_PILLARS if deinflated_pillars.get(p, 0) >= 5)
     dim2_score = min(round((active_pillars / 8.0) * 25), 25)
 
     # 3. Advanced Data Structure Depth (up to 20 pts)
-    # Checks depth in critical advanced interview categories: DP, Graphs, Heaps, Trees
     adv_count = (
-        pillar_counts.get("Dynamic Programming & Recursion", 0) +
-        pillar_counts.get("Graphs, BFS & DFS", 0) +
-        pillar_counts.get("Heaps & Priority Queues", 0) +
-        pillar_counts.get("Trees & Binary Search Trees", 0)
+        deinflated_pillars.get("Dynamic Programming & Recursion", 0)
+        + deinflated_pillars.get("Graphs, BFS & DFS", 0)
+        + deinflated_pillars.get("Heaps & Priority Queues", 0)
+        + deinflated_pillars.get("Trees & Binary Search Trees", 0)
     )
     dim3_score = min(round((adv_count / 40.0) * 20), 20)
 
     # 4. Difficulty Calibration & Ratio (up to 15 pts)
-    # Recruiters look for at least 50% Medium/Hard problems
     if total > 0:
         med_hard_ratio = (medium + hard) / total
         if med_hard_ratio >= 0.55:
@@ -307,7 +439,7 @@ def audit_algorithmic_readiness(stats: Dict[str, Any]) -> Dict[str, Any]:
     else:
         dim4_score = 0
 
-    # 5. Global Standing & Consistency (up to 10 pts)
+    # 5. Global Standing, Contest Rating & Consistency (up to 10 pts)
     if 0 < ranking <= 50000:
         dim5_score = 10
     elif 0 < ranking <= 150000:
@@ -320,6 +452,15 @@ def audit_algorithmic_readiness(stats: Dict[str, Any]) -> Dict[str, Any]:
         dim5_score = 3
     else:
         dim5_score = 1
+
+    contest_rating = float((stats.get("contest") or {}).get("rating") or 0.0)
+    recent_30d = int(stats.get("submissions_last_30d") or 0)
+    if contest_rating >= 1800:
+        dim5_score = min(dim5_score + 3, 10)
+    elif contest_rating >= 1500:
+        dim5_score = min(dim5_score + 2, 10)
+    if recent_30d >= 5:
+        dim5_score = min(dim5_score + 1, 10)
 
     total_score = min(max(dim1_score + dim2_score + dim3_score + dim4_score + dim5_score, 0), 100)
 
@@ -344,25 +485,29 @@ def audit_algorithmic_readiness(stats: Dict[str, Any]) -> Dict[str, Any]:
     # Identify Strengths & Blind Spots
     strengths = []
     blind_spots = []
-    sorted_pillars = sorted(pillar_counts.items(), key=lambda x: x[1], reverse=True)
+    sorted_pillars = sorted(deinflated_pillars.items(), key=lambda x: x[1], reverse=True)
 
-    # Top pillars
     for p_name, count in sorted_pillars[:3]:
         if count >= 8:
             strengths.append(f"Strong competency in **{p_name}** ({count} solved)")
+    if contest_rating >= 1600:
+        strengths.append(f"Competitive contest rating (**{contest_rating:.0f}**)")
 
-    # Bottom pillars / blind spots
     for p_name, count in sorted_pillars:
         if count < 4:
             blind_spots.append(f"Critical blind spot: **{p_name}** (only {count} solved)")
 
+    if raw_tag_counts:
+        zero_subpatterns = [sp for sp, info in sub_pattern_coverage.items() if info["status"] == "Blind Spot"]
+        if zero_subpatterns and len(blind_spots) < 4:
+            blind_spots.append(f"Unexplored sub-pattern(s): {', '.join(zero_subpatterns[:3])}")
+
     if not blind_spots and total_score >= 70:
         blind_spots.append("Refine speed and space-complexity tradeoffs on Hard-tier dynamic programming problems.")
 
-    # Radar matrix values (normalized to 100 benchmark based on 25 problems per pillar)
     radar_data = []
     for p in ALGORITHMIC_PILLARS:
-        c = pillar_counts.get(p, 0)
+        c = deinflated_pillars.get(p, 0)
         norm_pct = min(round((c / 25.0) * 100), 100)
         radar_data.append({"pillar": p, "count": c, "pct": norm_pct})
 
@@ -381,6 +526,8 @@ def audit_algorithmic_readiness(stats: Dict[str, Any]) -> Dict[str, Any]:
         "radar_data": radar_data,
         "strengths": strengths[:4],
         "blind_spots": blind_spots[:4],
+        "deinflated_pillar_counts": deinflated_pillars,
+        "sub_pattern_coverage": sub_pattern_coverage,
     }
 
 
@@ -391,19 +538,46 @@ def generate_practice_roadmap(
     track: str = "FAANG / Big Tech 75",
 ) -> List[Dict[str, Any]]:
     """
-    Generate a prioritized practice roadmap tailored to the candidate's track and weak pillars.
+    Generate an adaptive practice roadmap excluding recently solved problems
+    and prioritizing weak pillars, missing sub-patterns, and difficulty progression.
     """
     base_problems = ROADMAP_TRACKS.get(track, ROADMAP_TRACKS["FAANG / Big Tech 75"])
-    pillar_counts = stats.get("pillar_counts", {})
+    deinflated_pillars = _compute_deinflated_pillars(stats)
+    raw_tags = {str(k).lower(): int(v or 0) for k, v in (stats.get("raw_tag_counts") or {}).items()}
+    recent_set = {str(t).strip().lower() for t in (stats.get("recent_titles") or []) if t}
 
-    # Sort problems giving higher priority to the user's weakest pillars
-    def _priority_score(item: Dict[str, Any]) -> int:
-        pillar = item.get("pillar", "")
-        # Fewer problems solved in this pillar = higher priority (lower value)
-        return pillar_counts.get(pillar, 0)
+    total = int(stats.get("total_solved", 0) or 0)
+    med_hard = int(stats.get("medium_solved", 0) or 0) + int(stats.get("hard_solved", 0) or 0)
+    prefer_easier = total < 30 or (med_hard / max(total, 1)) < 0.25
+    diff_order = {"Easy": 0, "Medium": 1, "Hard": 2} if prefer_easier else {"Medium": 0, "Easy": 1, "Hard": 2}
 
-    prioritized = sorted(base_problems, key=_priority_score)
-    return prioritized
+    sub_coverage = _compute_sub_pattern_coverage(raw_tags) if raw_tags else {}
+
+    enriched: List[tuple] = []
+    for item in base_problems:
+        if str(item.get("name", "")).strip().lower() in recent_set:
+            continue
+        prob = dict(item)
+        pillar = prob.get("pillar", "")
+        sub_pat = prob.get("sub_pattern", "Core Pattern")
+        p_count = deinflated_pillars.get(pillar, 0)
+        sp_info = sub_coverage.get(sub_pat)
+        sp_count = sp_info["solved"] if sp_info else (1 if p_count >= 5 else 0)
+
+        if sp_info and sp_info["status"] == "Blind Spot":
+            reason = f"Missing sub-pattern ({sub_pat}) in {pillar}"
+        elif p_count < 5:
+            reason = f"Weak pillar ({pillar}: {p_count} solved)"
+        else:
+            reason = f"Reinforce {sub_pat} ({prob.get('difficulty', 'Medium')})"
+        prob["priority_reason"] = reason
+        prob["sub_pattern"] = sub_pat
+
+        sort_key = (p_count, sp_count, diff_order.get(prob.get("difficulty", "Medium"), 1))
+        enriched.append((sort_key, prob))
+
+    enriched.sort(key=lambda pair: pair[0])
+    return [pair[1] for pair in enriched]
 
 
 # ─── 4. Algorithmic Complexity & Optimization Analyzer ────────────────────────
