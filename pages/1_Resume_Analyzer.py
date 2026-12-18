@@ -589,12 +589,68 @@ if analyze_clicked or "resume_results" in st.session_state:
                     margin=dict(t=20, b=10),
                 )
                 st.plotly_chart(fig_pie, use_container_width=True)
+
+            jd_tiers = kw.get("jd_tiers") or ats.get("jd_tiers") or {}
+            if jd_tiers.get("has_explicit_tiers"):
+                st.markdown("#### Required vs. Preferred JD Breakdown")
+                t_c1, t_c2 = st.columns(2, gap="large")
+                with t_c1:
+                    req_rate_pct = int(round(jd_tiers.get("required_match_rate", 0.0) * 100))
+                    st.markdown(f"**Required Skills Match:** `{req_rate_pct}%`")
+                    req_chips = "".join(
+                        f"<span class='kw-chip-match'>✓ {html.escape(s)}</span>"
+                        for s in jd_tiers.get("matched_required", [])
+                    ) + "".join(
+                        f"<span class='kw-chip-miss'>✗ {html.escape(s)}</span>"
+                        for s in jd_tiers.get("missing_required", [])
+                    )
+                    if req_chips:
+                        st.markdown(f"<div style='line-height:2.2;'>{req_chips}</div>", unsafe_allow_html=True)
+                with t_c2:
+                    st.markdown("**Preferred / Bonus Skills**")
+                    pref_chips = "".join(
+                        f"<span class='kw-chip-match'>✓ {html.escape(s)}</span>"
+                        for s in jd_tiers.get("matched_preferred", [])
+                    ) + "".join(
+                        f"<span class='kw-chip-neutral'>+ {html.escape(s)}</span>"
+                        for s in jd_tiers.get("missing_preferred", [])
+                    )
+                    if pref_chips:
+                        st.markdown(f"<div style='line-height:2.2;'>{pref_chips}</div>", unsafe_allow_html=True)
         else:
             st.markdown("### Extracted Resume Keywords")
             st.caption("No Job Description was provided. Displaying key skills and technologies identified in your resume:")
             chips = "".join(f"<span class='kw-chip-neutral'>{html.escape(k)}</span>" for k in kw["resume_keywords"])
             st.markdown(f"<div style='line-height:2.2;'>{chips}</div>", unsafe_allow_html=True)
             st.info("Paste a target job description in the upload area to see matched vs. missing skills.")
+
+        skill_ver = ats.get("skill_verification") or {}
+        if skill_ver.get("proven_skills") or skill_ver.get("claimed_only_skills"):
+            st.markdown("<div class='gradient-divider'></div>", unsafe_allow_html=True)
+            ev_pct = int(round(skill_ver.get("evidence_ratio", 0.0) * 100))
+            st.markdown(f"#### Proven vs. Claimed Skills Verification (`{ev_pct}%` backed by Experience/Projects)")
+            v_c1, v_c2 = st.columns(2, gap="large")
+            with v_c1:
+                st.markdown("**Proven in Experience / Projects**")
+                p_chips = "".join(
+                    f"<span class='kw-chip-match'>✓ {html.escape(s)}</span>"
+                    for s in skill_ver.get("proven_skills", [])
+                )
+                if p_chips:
+                    st.markdown(f"<div style='line-height:2.2;'>{p_chips}</div>", unsafe_allow_html=True)
+                else:
+                    st.caption("No skills from your Skills section were found in Experience or Project bullets.")
+            with v_c2:
+                st.markdown("**Claimed Only (No Bullet Proof Yet)**")
+                c_chips = "".join(
+                    f"<span class='kw-chip-miss'>! {html.escape(s)}</span>"
+                    for s in skill_ver.get("claimed_only_skills", [])
+                )
+                if c_chips:
+                    st.markdown(f"<div style='line-height:2.2;'>{c_chips}</div>", unsafe_allow_html=True)
+                    st.caption("Tip: Mention how you applied these skills inside Experience or Projects to pass technical screening.")
+                else:
+                    st.success("Every listed skill is demonstrated in your Experience or Projects!")
 
     # ══════════════════════════════════════════════════════════════════════════
     # TAB 3 — Enhanced Bullets (side-by-side layout)
@@ -609,8 +665,9 @@ if analyze_clicked or "resume_results" in st.session_state:
 </div>
 """, unsafe_allow_html=True)
         else:
-            st.markdown(f"**Analyzed {len(bullets)} bullet points** — showing original vs. enhanced side-by-side:")
+            st.markdown(f"**Analyzed {len(bullets)} bullet points** — showing anatomy audit & enhanced rewrites side-by-side:")
             st.markdown("<br>", unsafe_allow_html=True)
+            audit_map = {a["bullet"]: a for a in ats.get("bullet_audits", [])}
 
             for i, item in enumerate(bullets):
                 metric_tag = (
@@ -620,6 +677,14 @@ if analyze_clicked or "resume_results" in st.session_state:
                 )
                 ai_tag_html = "<span class='ai-tag'>Gemini AI</span>" if item.get("ai_suggestion") else ""
                 explanation_tag = f"<span class='bullet-tag'>{html.escape(str(item['explanation']))}</span>"
+                audit = audit_map.get(item["original"])
+                audit_tag_html = ""
+                hint_html = ""
+                if audit:
+                    grade_esc = html.escape(str(audit["grade"]))
+                    audit_tag_html = f"<span class='bullet-tag'>{grade_esc} ({int(audit['score'])}/100)</span>"
+                    if audit.get("fix_hint"):
+                        hint_html = f"<div style='font-size:0.82rem;color:#94a3b8;margin-top:6px;'>Audit Hint: {html.escape(str(audit['fix_hint']))}</div>"
                 orig_esc = html.escape(str(item['original']))
                 enh_esc = html.escape(str(item['enhanced']))
 
@@ -634,8 +699,9 @@ if analyze_clicked or "resume_results" in st.session_state:
         <div class="bullet-text-enhanced">{enh_esc}</div>
     </div>
     <div class="bullet-tags">
-        {explanation_tag} {metric_tag} {ai_tag_html}
+        {audit_tag_html} {explanation_tag} {metric_tag} {ai_tag_html}
     </div>
+    {hint_html}
 </div>
 """, unsafe_allow_html=True)
                 # Quick copy block
