@@ -508,8 +508,14 @@ if "gh_data" in st.session_state and "gh_audit" in st.session_state:
     # TAB 2: Repository Health Audit
     # ──────────────────────────────────────────────────────────────────────────
     with tabs[1]:
-        st.markdown("### Repository-by-Repository Health Audit")
-        st.caption("Review individual repository hygiene: descriptions, licenses, live demo links, and star ratings.")
+        st.markdown("### Repository-by-Repository Health & Engineering Depth Audit")
+        st.caption("Review repository hygiene alongside deep engineering signals: tests, CI/CD, containers, README depth, and commit cadence.")
+
+        deep_status = audit.get("deep_inspection_status", "")
+        if deep_status == "skipped_rate_limit":
+            st.info("GitHub API rate limit was low (< 15 requests remaining), so deep tree/commit inspection was skipped. Add a GitHub PAT in the sidebar for full deep repo audits.")
+        elif deep_status == "budget_capped":
+            st.info("GitHub API rate limit was moderate (< 30 remaining); deep engineering inspection was capped to your top 2 repositories.")
 
         repo_audits = audit.get("repo_audits", [])
         if not repo_audits:
@@ -556,6 +562,26 @@ if "gh_data" in st.session_state and "gh_audit" in st.session_state:
                     else ""
                 )
 
+                eng_row_html = ""
+                if r.get("deep_inspected"):
+                    sig = r.get("engineering_signals") or {}
+                    tests_b = '<span class="badge-pass">✔ Tests</span>' if sig.get("has_tests") else '<span class="badge-fail">✘ No Tests</span>'
+                    ci_b = '<span class="badge-pass">✔ CI/CD</span>' if sig.get("has_ci") else '<span class="badge-fail">✘ No CI</span>'
+                    infra_ok = sig.get("has_container_or_deploy") or sig.get("has_dependency_manifest")
+                    infra_b = '<span class="badge-pass">✔ Docker/Manifest</span>' if infra_ok else '<span class="badge-fail">✘ No Manifest</span>'
+                    rm_score = int(sig.get("readme_score", 0))
+                    rm_cls = "badge-pass" if rm_score >= 50 else "badge-fail"
+                    rm_b = f'<span class="{rm_cls}">README: {rm_score}/100</span>'
+                    c_cnt = int(sig.get("commit_count_sampled", 0))
+                    c_span = int(sig.get("active_days_span", 0))
+                    cad_b = f'<span class="stat-pill">Commits: {c_cnt} ({c_span}d span)</span>'
+                    dump_b = ' <span class="badge-fail">⚠ Single-Commit Dump</span>' if sig.get("is_single_commit_dump") else ""
+                    eng_row_html = (
+                        f'<div style="margin-top: 0.45rem;">'
+                        f'{tests_b} &nbsp; {ci_b} &nbsp; {infra_b} &nbsp; {rm_b} &nbsp; {cad_b}{dump_b}'
+                        f'</div>'
+                    )
+
                 repo_card_html = (
                     f'<div class="repo-card">'
                     f'<div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap;">'
@@ -570,13 +596,14 @@ if "gh_data" in st.session_state and "gh_audit" in st.session_state:
                     f'</div>'
                     f'<div class="repo-desc">{r_desc}</div>'
                     f'<div style="margin-top: 0.6rem;">{desc_badge} &nbsp; {demo_badge} &nbsp; {lic_badge} &nbsp; {topic_badge}</div>'
+                    f'{eng_row_html}'
                     f'</div>'
                 )
                 st.markdown(repo_card_html, unsafe_allow_html=True)
                 if r.get("suggestions"):
                     with st.expander(f"Recommended fixes for {r['name']}"):
                         for s in r["suggestions"]:
-                            st.markdown(f"- {s}")
+                            st.markdown(f"- {html.escape(str(s))}")
 
     # ──────────────────────────────────────────────────────────────────────────
     # TAB 3: Tech Stack & Languages

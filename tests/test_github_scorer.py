@@ -341,3 +341,30 @@ def test_fetch_complete_github_data_respects_low_rate_limit():
     mock_deep.assert_not_called()
     assert data["deep_inspection_status"] == "skipped_rate_limit"
 
+
+def test_deep_engineering_signals_differentiate_real_repo_from_fluff():
+    repos = [{
+        "name": "real-service", "full_name": "u/real-service", "html_url": "https://github.com/u/real-service",
+        "description": "Distributed cache service in Go", "license": {"key": "mit"},
+        "homepage": "https://demo.example.com", "topics": ["go", "redis"], "fork": False,
+        "stargazers_count": 5, "forks_count": 1, "language": "Go", "pushed_at": "2026-12-15T00:00:00Z",
+    }]
+    strong_deep = {"real-service": {
+        "deep_inspected": True, "has_tests": True, "has_ci": True, "has_container_or_deploy": True,
+        "has_dependency_manifest": True, "has_lint_or_typing": True, "source_file_count": 18,
+        "readme_score": 85, "commit_count_sampled": 24, "active_days_span": 21,
+        "unique_commit_days": 8, "meaningful_commit_ratio": 0.9, "is_single_commit_dump": False,
+    }}
+    weak_deep = {"real-service": {
+        "deep_inspected": True, "has_tests": False, "has_ci": False, "has_container_or_deploy": False,
+        "has_dependency_manifest": False, "has_lint_or_typing": False, "source_file_count": 6,
+        "readme_score": 15, "commit_count_sampled": 1, "active_days_span": 0,
+        "unique_commit_days": 1, "meaningful_commit_ratio": 0.0, "is_single_commit_dump": True,
+    }}
+    s_strong, _, _, audits_strong = score_repo_quality(repos, [], deep_inspections=strong_deep)
+    s_weak, _, _, audits_weak = score_repo_quality(repos, [], deep_inspections=weak_deep)
+    assert s_strong > s_weak + 12.0
+    assert audits_strong[0]["engineering_signals"]["has_tests"] is True
+    assert audits_weak[0]["engineering_signals"]["is_single_commit_dump"] is True
+
+

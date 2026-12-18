@@ -8,7 +8,7 @@ Computes a normalized Developer Portfolio Readiness Score (0–100) across 5 cor
 5. Community & Impact (10 pts)
 """
 
-from typing import Dict, List, Any, Tuple
+from typing import Dict, List, Any, Tuple, Optional
 from datetime import datetime, timezone
 import re
 
@@ -91,9 +91,11 @@ def score_profile_completeness(profile: Dict[str, Any]) -> Tuple[float, List[str
 def score_repo_quality(
     original_repos: List[Dict[str, Any]],
     forked_repos: List[Dict[str, Any]],
+    deep_inspections: Optional[Dict[str, Any]] = None,
 ) -> Tuple[float, List[str], List[str], List[Dict[str, Any]]]:
     """
-    Score repository hygiene, documentation, licenses, and demo links out of 35.
+    Score repository hygiene and deep engineering signals (tests, CI/CD,
+    containers/manifests, README architecture) out of 35.
     Returns (score, strengths, improvements, repo_audits).
     """
     score = 0.0
@@ -173,6 +175,12 @@ def score_repo_quality(
     else:
         improvements.append("Add GitHub repository topics/tags to highlight your tech stacks at a glance.")
 
+    inspected_map = deep_inspections if isinstance(deep_inspections, dict) else {}
+    inspected_entries = [
+        v for v in inspected_map.values()
+        if isinstance(v, dict) and v.get("deep_inspected")
+    ]
+
     # 6. Repository-level health audits (up to 20 repos for broader coverage)
     for r in original_repos[:20]:
         has_desc = bool(r.get("description") and len(r["description"].strip()) >= 10)
@@ -182,12 +190,12 @@ def score_repo_quality(
         stars = r.get("stargazers_count", 0)
         forks = r.get("forks_count", 0)
 
-        # Health calc for single repo
-        repo_h = 25  # base
-        if has_desc: repo_h += 25
-        if has_lic:  repo_h += 15
-        if has_demo: repo_h += 20
-        if has_top:  repo_h += 15
+        # Metadata health calc for single repo
+        meta_h = 25  # base
+        if has_desc: meta_h += 25
+        if has_lic:  meta_h += 15
+        if has_demo: meta_h += 20
+        if has_top:  meta_h += 15
 
         repo_suggestions = []
         if not has_desc:
@@ -198,6 +206,35 @@ def score_repo_quality(
             repo_suggestions.append("Add an open-source MIT or Apache 2.0 license file.")
         if not has_top:
             repo_suggestions.append("Add 3-5 topic keywords (e.g., #python, #fullstack).")
+
+        repo_name = r.get("name") or ""
+        sig = inspected_map.get(repo_name) if isinstance(inspected_map.get(repo_name), dict) else {}
+        is_deep = bool(sig.get("deep_inspected", False))
+
+        if is_deep:
+            eng_h = 0
+            if sig.get("has_tests"):
+                eng_h += 25
+            else:
+                repo_suggestions.append("Add automated tests (`tests/` with pytest/jest) to verify core logic.")
+            if sig.get("has_ci"):
+                eng_h += 15
+            else:
+                repo_suggestions.append("Add a GitHub Actions CI workflow (`.github/workflows/`) for automated checks.")
+            if sig.get("has_container_or_deploy") or sig.get("has_dependency_manifest"):
+                eng_h += 20
+            else:
+                repo_suggestions.append("Include a dependency manifest (`requirements.txt`/`package.json`) or `Dockerfile`.")
+            eng_h += round((sig.get("readme_score", 0) / 100.0) * 25)
+            if sig.get("readme_score", 0) < 50:
+                repo_suggestions.append("Expand README with architecture overview, installation steps, and usage examples.")
+            if not sig.get("is_single_commit_dump"):
+                eng_h += 15
+            else:
+                repo_suggestions.append("Single-commit dump detected — build iteratively with descriptive commit messages.")
+            repo_h = round(0.4 * min(meta_h, 100) + 0.6 * min(eng_h, 100))
+        else:
+            repo_h = min(meta_h, 100)
 
         repo_audits.append({
             "name": r.get("name"),
@@ -216,15 +253,48 @@ def score_repo_quality(
             "suggestions": repo_suggestions,
             "updated_at": r.get("updated_at"),
             "pushed_at": r.get("pushed_at"),
+            "deep_inspected": is_deep,
+            "engineering_signals": sig if is_deep else {},
         })
 
-    # README / documentation bonus (up to 3 pts)
-    # Only awarded when a meaningful portion of repos have substantial descriptions
+    # README / documentation bonus (up to 3 pts) on metadata baseline
     if total_orig > 0 and desc_ratio >= 0.5:
         score += 3.0
     elif total_orig > 0 and desc_ratio >= 0.25:
         score += 1.5
-    # else 0 — no free points for bare repositories
+
+    if inspected_entries:
+        n_deep = len(inspected_entries)
+        meta_component = (min(score, 35.0) / 35.0) * 12.0
+        tests_ratio = sum(1 for e in inspected_entries if e.get("has_tests")) / n_deep
+        ci_ratio = sum(1 for e in inspected_entries if e.get("has_ci")) / n_deep
+        infra_ratio = sum(
+            1 for e in inspected_entries
+            if e.get("has_container_or_deploy") or e.get("has_dependency_manifest")
+        ) / n_deep
+        avg_readme = sum(e.get("readme_score", 0) for e in inspected_entries) / n_deep
+
+        eng_component = (
+            tests_ratio * 7.0
+            + ci_ratio * 5.0
+            + infra_ratio * 5.0
+            + (avg_readme / 100.0) * 6.0
+        )
+
+        if tests_ratio >= 0.5:
+            strengths.append(f"Automated tests detected in {int(tests_ratio * 100)}% of top inspected repositories.")
+        else:
+            improvements.append("Add automated unit/integration tests (`tests/`) to your flagship repositories.")
+        if ci_ratio >= 0.4:
+            strengths.append("CI/CD workflows (GitHub Actions) configured on core projects.")
+        else:
+            improvements.append("Add CI workflows (`.github/workflows/`) to automate testing and linting.")
+        if avg_readme >= 60:
+            strengths.append(f"Strong README engineering depth (avg {avg_readme:.0f}/100 across top repos).")
+        else:
+            improvements.append("Strengthen top-repo READMEs with architecture diagrams, setup commands, and usage examples.")
+
+        return min(round(meta_component + eng_component, 1), 35.0), strengths, improvements, repo_audits
 
     return min(score, 35.0), strengths, improvements, repo_audits
 
@@ -232,9 +302,10 @@ def score_repo_quality(
 def score_activity_consistency(
     original_repos: List[Dict[str, Any]],
     profile: Dict[str, Any],
+    deep_inspections: Optional[Dict[str, Any]] = None,
 ) -> Tuple[float, List[str], List[str]]:
     """
-    Score commit recency, account maturity, and update patterns out of 25.
+    Score commit recency, account maturity, update patterns, and commit cadence/hygiene out of 25.
     """
     score = 0.0
     strengths = []
@@ -309,6 +380,33 @@ def score_activity_consistency(
     else:
         score += 1.0
         improvements.append("Update and refine your featured repositories to demonstrate ongoing maintenance.")
+
+    inspected_entries = [
+        v for v in (deep_inspections or {}).values()
+        if isinstance(v, dict) and v.get("deep_inspected")
+    ]
+    if inspected_entries:
+        # Scale baseline 25-pt activity to 19 pts and award up to 6 pts for real commit cadence & hygiene
+        base_component = (min(score, 25.0) / 25.0) * 19.0
+        n_deep = len(inspected_entries)
+        iterative_ratio = sum(
+            1 for e in inspected_entries
+            if e.get("unique_commit_days", 0) >= 3 or e.get("active_days_span", 0) >= 7
+        ) / n_deep
+        avg_meaningful = sum(e.get("meaningful_commit_ratio", 0.0) for e in inspected_entries) / n_deep
+        dump_count = sum(1 for e in inspected_entries if e.get("is_single_commit_dump"))
+
+        cadence_pts = (iterative_ratio * 3.0) + (avg_meaningful * 3.0) - min(dump_count * 1.5, 3.0)
+        cadence_pts = max(0.0, min(cadence_pts, 6.0))
+
+        if dump_count > 0:
+            improvements.append(
+                f"Detected {dump_count} single-commit repository dump(s) — build projects iteratively with smaller, descriptive commits."
+            )
+        elif iterative_ratio >= 0.5 and avg_meaningful >= 0.6:
+            strengths.append("Healthy iterative commit cadence with descriptive commit messages.")
+
+        return min(round(base_component + cadence_pts, 1), 25.0), strengths, improvements
 
     return min(score, 25.0), strengths, improvements
 
@@ -428,12 +526,21 @@ def audit_github_profile(data: Dict[str, Any]) -> Dict[str, Any]:
     forked_repos = data.get("forked_repos", [])
     language_bytes = data.get("language_bytes", {})
     language_counts = data.get("language_repo_counts", {})
+    deep_inspections = data.get("deep_inspections") or {}
+    deep_status = data.get("deep_inspection_status", "not_run")
 
     p_score, p_str, p_imp = score_profile_completeness(profile)
-    r_score, r_str, r_imp, repo_audits = score_repo_quality(original_repos, forked_repos)
-    a_score, a_str, a_imp = score_activity_consistency(original_repos, profile)
+    r_score, r_str, r_imp, repo_audits = score_repo_quality(
+        original_repos, forked_repos, deep_inspections=deep_inspections
+    )
+    a_score, a_str, a_imp = score_activity_consistency(
+        original_repos, profile, deep_inspections=deep_inspections
+    )
     l_score, l_str, l_imp = score_language_diversity(language_bytes, language_counts)
     c_score, c_str, c_imp = score_community_impact(original_repos, profile)
+
+    for audit_item in repo_audits:
+        audit_item["deep_inspection_status"] = deep_status
 
     total_score = round(p_score + r_score + a_score + l_score + c_score, 1)
 
@@ -470,6 +577,8 @@ def audit_github_profile(data: Dict[str, Any]) -> Dict[str, Any]:
         red_flags.append("Profile bio is empty.")
     if (profile.get("blog") or "").strip() == "":
         red_flags.append("No LinkedIn or personal portfolio website linked.")
+    if any(r.get("engineering_signals", {}).get("is_single_commit_dump") for r in repo_audits):
+        red_flags.append("One or more top repositories appear to be single-commit dumps lacking iterative history.")
 
     # Green flag detections
     if a_score >= 18:
@@ -558,14 +667,14 @@ def audit_github_profile(data: Dict[str, Any]) -> Dict[str, Any]:
             "repo_quality": {
                 "score": round(r_score, 1),
                 "max": 35,
-                "label": "Repo Quality & Hygiene",
+                "label": "Repo Quality & Engineering Depth",
                 "strengths": r_str,
                 "improvements": r_imp,
             },
             "activity_consistency": {
                 "score": round(a_score, 1),
                 "max": 25,
-                "label": "Activity & Consistency",
+                "label": "Activity & Commit Quality",
                 "strengths": a_str,
                 "improvements": a_imp,
             },
@@ -590,6 +699,7 @@ def audit_github_profile(data: Dict[str, Any]) -> Dict[str, Any]:
         "green_flags": green_flags,
         "action_checklist": action_checklist,
         "repo_audits": repo_audits,
+        "deep_inspection_status": deep_status,
     }
 
 
