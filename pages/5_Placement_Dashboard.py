@@ -163,7 +163,7 @@ if "placement_milestones" not in st.session_state:
     st.session_state["placement_milestones"] = [dict(m) for m in DEFAULT_MILESTONES]
 
 if "placement_pipeline" not in st.session_state:
-    st.session_state["placement_pipeline"] = get_sample_pipeline()
+    st.session_state["placement_pipeline"] = []
 
 if "candidate_name" not in st.session_state:
     st.session_state["candidate_name"] = "Candidate"

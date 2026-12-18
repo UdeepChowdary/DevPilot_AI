@@ -439,5 +439,49 @@ def test_github_tab4_critique_does_not_call_st_rerun():
     assert rerun_lines == [], f"st.rerun() inside tabs[3] resets active tab to Tab 1 at lines {rerun_lines}"
 
 
+def test_rule_based_critique_no_fabricated_metrics_and_uses_repo_signals():
+    from utils.github_ai_reviewer import generate_rule_based_critique
+
+    profile_data = {
+        "profile": {"login": "dev", "name": "Dev"},
+        "stats": {"original_repo_count": 2},
+        "language_bytes": {"JavaScript": 12000, "HTML": 4000},
+        "top_repos": [
+            {
+                "name": "algoVizZZ",
+                "language": "JavaScript",
+                "description": "Interactive sorting and graph algorithm visualizer",
+                "stargazers_count": 1,
+                "forks_count": 0,
+                "homepage": "",
+            },
+        ],
+        "deep_inspections": {
+            "algoVizZZ": {
+                "has_tests": True,
+                "has_ci": False,
+                "has_container_or_deploy": False,
+                "readme_score": 68,
+            },
+        },
+    }
+    audit_data = {"total_score": 64}
+
+    critique = generate_rule_based_critique(profile_data, audit_data)
+    all_text = " ".join(
+        [critique.get("executive_summary", ""), critique.get("elevator_pitch", ""), critique.get("capstone_recommendation", "")]
+        + [b.get("bullet_xyz", "") for b in critique.get("resume_bullets", [])]
+        + critique.get("interview_talking_points", [])
+    )
+
+    assert "35%" not in all_text
+    assert "~35%" not in all_text
+    assert "scalable backends" not in all_text.lower()
+    assert critique["resume_bullets"][0]["language"] == "JavaScript"
+    assert "automated test" in critique["resume_bullets"][0]["bullet_xyz"].lower() or "test" in critique["resume_bullets"][0]["bullet_xyz"].lower()
+    assert any("algoVizZZ" in tp and "JavaScript" in tp for tp in critique["interview_talking_points"])
+
+
+
 
 

@@ -319,4 +319,13 @@ def test_ast_detects_standard_binary_search_as_log_n():
     assert res["time_complexity"] == "O(log N)"
 
 
+def test_manual_leetcode_mode_does_not_fabricate_global_rank():
+    from pathlib import Path
+
+    page_path = Path(__file__).resolve().parent.parent / "pages" / "4_LeetCode_Coach.py"
+    source = page_path.read_text(encoding="utf-8")
+    assert "250000" not in source
+    assert "Self-Reported" in source
+
+
 

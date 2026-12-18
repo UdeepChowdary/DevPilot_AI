@@ -171,3 +171,23 @@ class TestPlacementDossierPDF:
         assert isinstance(pdf_bytes, bytes)
         assert len(pdf_bytes) > 1000
         assert pdf_bytes.startswith(b"%PDF")
+
+
+def test_placement_dashboard_does_not_autoload_sample_pipeline():
+    from pathlib import Path
+
+    page_path = Path(__file__).resolve().parent.parent / "pages" / "5_Placement_Dashboard.py"
+    source = page_path.read_text(encoding="utf-8")
+    assert 'if "placement_pipeline" not in st.session_state:\n    st.session_state["placement_pipeline"] = []' in source.replace("\r\n", "\n")
+
+
+def test_untested_modules_action_items_not_padded_with_generic_advice():
+    res = calculate_placement_readiness(
+        resume_score=85,
+        github_score=None,
+        interview_score=None,
+        leetcode_score=None,
+    )
+    joined = " ".join(res["action_items"])
+    assert "Run diagnostics for untested modules" in joined
+    assert "Apply to 5 Tier-2 companies" not in joined

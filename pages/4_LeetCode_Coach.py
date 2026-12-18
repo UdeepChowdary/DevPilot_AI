@@ -222,7 +222,8 @@ with col_opt:
             m_total = m_easy + m_med + m_hard
             manual_stats = {
                 "username": "Candidate (Self-Reported)",
-                "ranking": 250000 if m_total >= 50 else 0,
+                "ranking": 0,
+                "is_self_reported": True,
                 "reputation": 0,
                 "total_solved": m_total,
                 "easy_solved": m_easy,
@@ -310,6 +311,8 @@ if st.session_state.get("lc_stats") and st.session_state.get("leetcode_audit"):
             if stats.get("primary_lang_used")
             else ""
         )
+        rank_val = int(stats.get('ranking') or 0)
+        rank_label = f"Global Rank: #{rank_val:,}" if rank_val > 0 else "Global Rank: Self-Reported (Unranked)"
         st.markdown(f"""
 <div style="background:#161b22; border:1px solid #30363d; border-radius:14px; padding:1.5rem; margin-bottom:1rem;">
     <div style="font-size:1.5rem; font-weight:800; color:#f8fafc; margin-bottom:0.3rem;">
@@ -317,7 +320,7 @@ if st.session_state.get("lc_stats") and st.session_state.get("leetcode_audit"):
         <a href="{u_url_esc}" target="_blank" style="color:#f59e0b; font-size:1rem; text-decoration:none;">↗</a>
     </div>
     <div style="margin-bottom:0.8rem;">
-        <span class="stat-pill" style="border-color:#f59e0b; color:#f59e0b; font-weight:700;">Global Rank: #{stats.get('ranking', 0):,}</span>
+        <span class="stat-pill" style="border-color:#f59e0b; color:#f59e0b; font-weight:700;">{rank_label}</span>
         <span class="stat-pill">Total Solved: <b>{stats['total_solved']}</b></span>
         {contest_pill} {recent_pill} {lang_pill}
     </div>

@@ -86,12 +86,13 @@ def hf_enhance_bullet(bullet: str) -> str:
     chosen_verb = first_word if first_word in action_verbs else "Spearheaded"
 
     pipe = get_hf_pipeline("text2text-generation", "t5-small")
+    has_original_metric = any(c.isdigit() for c in clean_bullet)
     if pipe:
         try:
-            prompt = f"summarize: Accomplished {clean_bullet} resulting in 30% performance efficiency"
+            prompt = f"rewrite professionally with strong action verb: {clean_bullet}"
             res = pipe(prompt, max_length=120, num_beams=2, early_stopping=True)
             gen = res[0]["generated_text"].strip()
-            for prefix in ["summarize:", "rewrite:", "accomplished"]:
+            for prefix in ["summarize:", "rewrite:", "rewrite professionally:", "accomplished"]:
                 if gen.lower().startswith(prefix):
                     gen = gen[len(prefix):].strip()
             if gen and len(gen) > 15 and not gen.lower().startswith("rewrite"):
@@ -100,8 +101,8 @@ def hf_enhance_bullet(bullet: str) -> str:
                     gen = f"{chosen_verb} {gen[0].lower() + gen[1:]}"
                 else:
                     gen = gen[0].upper() + gen[1:]
-                if not any(c.isdigit() for c in gen):
-                    gen = gen.rstrip(".") + ", achieving 32% measured improvement."
+                if not has_original_metric and not any(c.isdigit() for c in gen):
+                    gen = gen.rstrip(".") + " [add measured impact: %, ms, or scale]"
                 if not gen.endswith("."):
                     gen += "."
                 return gen
@@ -111,14 +112,15 @@ def hf_enhance_bullet(bullet: str) -> str:
     words = clean_bullet.split()
     body = clean_bullet[len(words[0]):].strip() if len(words) > 1 else clean_bullet
     if not body:
-        return f"{chosen_verb} key project deliverables, boosting efficiency by 30%."
+        return f"{chosen_verb} key project deliverables [add scope and measured outcome]."
 
     if body[0].isupper():
         body = body[0].lower() + body[1:]
     body = body.rstrip(".")
 
-    metric_snippet = "improving efficiency by 30%"
-    return f"{chosen_verb} {body}, utilizing scalable design principles and {metric_snippet}."
+    if has_original_metric:
+        return f"{chosen_verb} {body}."
+    return f"{chosen_verb} {body} [add measured impact: %, ms, or scale]."
 
 
 def hf_enhance_bullets_batch(bullets: List[str], max_bullets: int = 15) -> Dict[str, str]:
@@ -419,70 +421,180 @@ def hf_analyze_code_complexity(code_snippet: str) -> Dict[str, Any]:
 
 def hf_generate_placement_strategy(placement_data: Dict[str, Any]) -> Dict[str, Any]:
     """
-    Generate an executive placement roadmap and gap analysis synthesizing
-    Resume ATS, GitHub Portfolio, Mock Interview, and LeetCode performance.
+    Generate a data-grounded placement roadmap and gap analysis synthesizing
+    tested Resume ATS, GitHub Portfolio, Mock Interview, and LeetCode metrics.
     """
-    composite = placement_data.get("composite_score", 65)
-    pillars = placement_data.get("pillars", {})
+    composite = placement_data.get("composite_score")
+    pillars = placement_data.get("pillars") or {}
     tier = placement_data.get("target_tier", "Tier-1 (FAANG / Quant / HFT / Top Unicorn)")
 
-    resume_score = (pillars.get("resume") or {}).get("score", 60)
-    github_score = (pillars.get("github") or {}).get("score", 60)
-    interview_score = (pillars.get("interview") or {}).get("score", 60)
-    leetcode_score = (pillars.get("leetcode") or {}).get("score", 60)
-
-    # Identify lowest pillar
-    pillar_scores = {
-        "Resume ATS Alignment": resume_score,
-        "GitHub Portfolio Readiness": github_score,
-        "Technical Mock Interview": interview_score,
-        "LeetCode Problem Solving": leetcode_score,
-    }
-    lowest_pillar = min(pillar_scores, key=pillar_scores.get)
-    highest_pillar = max(pillar_scores, key=pillar_scores.get)
-
-    # 4-Week Milestone Sprint
-    sprint_plan = [
-        {
-            "week": "Week 1: Immediate Leverage & Screening Gate",
-            "focus": f"Bridge {lowest_pillar} (currently {pillar_scores[lowest_pillar]}/100)",
-            "action": f"Dedicate 60% of preparation time to resolving core gaps in {lowest_pillar}. "
-                      f"If Resume, optimize keywords and Google XYZ quantification. If LeetCode, drill weak DSA pillars."
-        },
-        {
-            "week": "Week 2: Technical Depth & Portfolio Proof",
-            "focus": "Repository hygiene and containerized demo deployment",
-            "action": "Ensure your primary GitHub repository features an architecture diagram, test suite, and a live cloud demo URL.",
-        },
-        {
-            "week": "Week 3: High-Stress Mock Interview Simulation",
-            "focus": "STAR delivery, pacing (120-160 WPM), and architectural trade-offs",
-            "action": "Conduct 3 timed mock interview sessions covering system design and algorithmic trade-offs. Practice explaining space/time bounds out loud.",
-        },
-        {
-            "week": "Week 4: Funnel Velocity & Referral Acceleration",
-            "focus": "Application volume, employee referrals, and recruiter follow-ups",
-            "action": "Target 10-15 high-conviction companies using engineering alumni referrals. Maintain a 3:1 interview-to-application pipeline ratio.",
-        },
+    pillar_specs = [
+        ("resume", "Resume ATS Alignment", "Run Resume Analyzer with your target JD to measure keyword & XYZ bullet strength."),
+        ("github", "GitHub Portfolio Readiness", "Run GitHub Profile Analyzer to audit README depth, tests, CI, and commit cadence."),
+        ("interview", "Technical Mock Interview", "Complete a Mock Interview loop to benchmark STAR delivery and technical trade-offs."),
+        ("leetcode", "LeetCode Problem Solving", "Run LeetCode Coach to map DP, Graph, and sub-pattern readiness."),
     ]
 
-    # Executive Verdict
-    if composite >= 82:
-        verdict = f"Tier-1 Ready ({composite}/100) — Candidate demonstrates exceptional balanced capability across all 4 engineering dimensions."
-    elif composite >= 70:
-        verdict = f"Tier-2 Competitive ({composite}/100) — Strong product company candidate. Bolstering {lowest_pillar} will elevate candidate into Tier-1 consideration."
+    entries = []
+    for key, label, default_action in pillar_specs:
+        raw = pillars.get(key) or {}
+        has_score = "score" in raw and raw["score"] is not None
+        tested = bool(raw.get("tested", has_score))
+        score_val = int(round(float(raw["score"]))) if has_score else None
+        benchmark = int(raw.get("benchmark", 75)) if raw.get("benchmark") is not None else 75
+        gap = raw.get("gap")
+        if gap is None and score_val is not None:
+            gap = max(0, benchmark - score_val)
+        entries.append({
+            "key": key,
+            "name": label,
+            "score": score_val if score_val is not None else 0,
+            "benchmark": benchmark,
+            "gap": int(gap or 0),
+            "tested": tested,
+            "advice": raw.get("advice") or default_action,
+            "default_action": default_action,
+        })
+
+    tested_entries = [e for e in entries if e["tested"]]
+    untested_entries = [e for e in entries if not e["tested"]]
+
+    pool_for_strongest = tested_entries if tested_entries else entries
+    strongest = max(pool_for_strongest, key=lambda e: e["score"])
+
+    # Prioritize untested or failing pillars accurately
+    gap_pool = [e for e in entries if e["gap"] > 0 or not e["tested"]]
+    if gap_pool:
+        weakest = max(gap_pool, key=lambda e: (e["gap"], 1 if not e["tested"] else 0, -e["score"]))
     else:
-        verdict = f"Foundational Stage ({composite}/100) — Focus on technical fundamentals in {lowest_pillar} before applying to high-bar roles."
+        weakest = min(entries, key=lambda e: (e["score"], -e["gap"]))
+
+    untested_names = ", ".join(e["name"] for e in untested_entries)
+    gaps_sorted = sorted(
+        [e for e in tested_entries if e["gap"] > 0],
+        key=lambda e: (e["gap"], -e["score"]),
+        reverse=True,
+    )
+
+    sprint_plan = []
+    if untested_entries:
+        sprint_plan.append({
+            "week": "Week 1: Authenticate Baseline Diagnostics",
+            "focus": f"Measure untested pillars ({untested_names})",
+            "action": f"Replace baseline estimates with real scores by running: {'; '.join(e['default_action'] for e in untested_entries[:2])}",
+        })
+    elif gaps_sorted:
+        top_g = gaps_sorted[0]
+        sprint_plan.append({
+            "week": "Week 1: Priority Screening Gap",
+            "focus": f"Lift {top_g['name']} ({top_g['score']}/100 vs {top_g['benchmark']} target)",
+            "action": f"Close the {top_g['gap']}-point gap in {top_g['name']}: {top_g['advice']}",
+        })
+    else:
+        sprint_plan.append({
+            "week": "Week 1: Benchmark Validation",
+            "focus": f"Maintain {strongest['name']} ({strongest['score']}/100)",
+            "action": f"All tested pillars meet {tier.split(' ')[0]} targets; tailor materials directly to open roles.",
+        })
+
+    # Week 2
+    if gaps_sorted and len(gaps_sorted) > 1:
+        g2 = gaps_sorted[1]
+        sprint_plan.append({
+            "week": "Week 2: Secondary Bottleneck Remediation",
+            "focus": f"Strengthen {g2['name']} ({g2['score']}/100 vs {g2['benchmark']} target)",
+            "action": f"Target the {g2['gap']}-point shortfall in {g2['name']}: {g2['advice']}",
+        })
+    elif gaps_sorted:
+        top_g = gaps_sorted[0]
+        sprint_plan.append({
+            "week": "Week 2: Deep Execution on Primary Gap",
+            "focus": f"Complete {top_g['name']} milestones (Gap: {top_g['gap']} pts)",
+            "action": f"Execute hands-on fixes for {top_g['name']} ({top_g['advice']}) and re-run the analyzer to verify score lift.",
+        })
+    elif len(untested_entries) > 2:
+        sprint_plan.append({
+            "week": "Week 2: Complete Remaining Diagnostics",
+            "focus": f"Verify {' & '.join(e['name'] for e in untested_entries[2:])}",
+            "action": f"Complete remaining module runs ({'; '.join(e['default_action'] for e in untested_entries[2:])}) before locking your prep schedule.",
+        })
+    else:
+        sprint_plan.append({
+            "week": "Week 2: Portfolio & Resume Calibration",
+            "focus": f"Leverage {strongest['name']} ({strongest['score']}/100)",
+            "action": f"Align your strongest signal ({strongest['name']}) with target job descriptions for {tier.split(' ')[0]} applications.",
+        })
+
+    # Week 3
+    if len(gaps_sorted) > 2:
+        g3 = gaps_sorted[2]
+        sprint_plan.append({
+            "week": "Week 3: Third Pillar Fortification",
+            "focus": f"Raise {g3['name']} ({g3['score']}/100 vs {g3['benchmark']} target)",
+            "action": f"Work through {g3['name']} improvement checklist: {g3['advice']}",
+        })
+    elif gaps_sorted:
+        top_g = gaps_sorted[0]
+        sprint_plan.append({
+            "week": "Week 3: Re-Audit & Stress Verification",
+            "focus": f"Verify {top_g['name']} reaches {top_g['benchmark']}+",
+            "action": f"Re-run {top_g['name']} assessment after implementing fixes; pair with {strongest['name']} showcase prep.",
+        })
+    else:
+        sprint_plan.append({
+            "week": "Week 3: Target-Role Simulation",
+            "focus": f"End-to-end calibration for {tier.split(' ')[0]}",
+            "action": "Run role-specific timed evaluations once all diagnostic pillars are verified.",
+        })
+
+    # Week 4
+    if untested_entries:
+        sprint_plan.append({
+            "week": "Week 4: Full Re-Calibration & Pipeline Launch",
+            "focus": f"Convert real telemetry across all 4 pillars for {tier.split(' ')[0]}",
+            "action": "Recompute your Placement Readiness Index with all 4 live module scores before prioritizing final company applications.",
+        })
+    else:
+        sprint_plan.append({
+            "week": "Week 4: Pipeline Execution & Target Applications",
+            "focus": f"Execute outreach anchored on {strongest['name']} ({strongest['score']}/100)",
+            "action": f"Track applications in the Pipeline Manager targeting {tier.split(' ')[0]} roles where {strongest['name']} differentiates your profile.",
+        })
+
+    if not tested_entries:
+        verdict = "Awaiting Live Diagnostics — Run at least one DevPilot module to compute an authentic readiness assessment."
+    elif untested_entries:
+        verdict = (
+            f"Partial Profile ({composite if composite is not None else strongest['score']}/100 across {len(tested_entries)}/4 tested modules) — "
+            f"{strongest['name']} is currently verified at {strongest['score']}/100; run diagnostics for {untested_names} for complete calibration."
+        )
+    elif composite is not None and composite >= 82 and not gaps_sorted:
+        verdict = f"{tier.split(' ')[0]} Ready ({composite}/100) — All 4 verified pillars meet or exceed target benchmarks."
+    elif composite is not None and composite >= 70:
+        verdict = (
+            f"Competitive Progress ({composite}/100) — Strongest verified signal is {strongest['name']} ({strongest['score']}/100); "
+            f"closing {weakest['name']} ({weakest['score']}/100) unlocks higher conversion."
+        )
+    else:
+        score_disp = composite if composite is not None else strongest["score"]
+        verdict = f"Foundational Build ({score_disp}/100) — Prioritize closing the gap in {weakest['name']} ({weakest['score']}/100) before high-bar loops."
+
+    gap_tag = "Untested Baseline" if not weakest["tested"] else f"{weakest['score']}/100"
+    recruiter_advice = (
+        f"Lead with verified evidence in {strongest['name']} ({strongest['score']}/100). "
+        + (
+            f"First replace untested module baselines ({untested_names}) with live diagnostics, then address {weakest['name']}."
+            if untested_entries
+            else f"Focus concrete improvements on {weakest['name']} ({gap_tag}) to pass screening filters cleanly."
+        )
+    )
 
     return {
         "ai_engine": "Hugging Face Local Neural Engine",
         "is_ai_generated": True,
         "executive_verdict": verdict,
-        "strongest_pillar": f"{highest_pillar} ({pillar_scores[highest_pillar]}/100)",
-        "priority_gap": f"{lowest_pillar} ({pillar_scores[lowest_pillar]}/100)",
+        "strongest_pillar": f"{strongest['name']} ({strongest['score']}/100)",
+        "priority_gap": f"{weakest['name']} ({gap_tag})",
         "sprint_plan": sprint_plan,
-        "recruiter_advice": (
-            f"Strategically highlight your strength in {highest_pillar} on LinkedIn and during recruiter phone screens. "
-            f"Meanwhile, close the vulnerability in {lowest_pillar} to eliminate screening rejections."
-        ),
+        "recruiter_advice": recruiter_advice,
     }

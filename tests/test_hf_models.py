@@ -282,3 +282,62 @@ class TestPlacementNeuralStrategist:
         strategy = hf_generate_placement_strategy(sample_placement_data)
         assert "Resume" in strategy["strongest_pillar"]
         assert "Interview" in strategy["priority_gap"]
+
+    def test_enhance_bullet_never_fabricates_metrics_when_missing(self):
+        from unittest.mock import patch
+
+        with patch("utils.hf_models.get_hf_pipeline", return_value=None):
+            res = hf_enhance_bullet("worked on a React dashboard for students")
+        assert "30%" not in res
+        assert "32%" not in res
+        assert not any(c.isdigit() for c in res)
+        assert res.split()[0].lower() in {
+            "engineered", "architected", "accelerated", "spearheaded",
+            "developed", "deployed", "scaled", "automated", "optimized",
+        }
+
+        fake_t5 = lambda prompt, **kwargs: [{"generated_text": "built a react dashboard for students"}]
+        with patch("utils.hf_models.get_hf_pipeline", return_value=fake_t5):
+            res_t5 = hf_enhance_bullet("worked on a React dashboard for students")
+        assert "30%" not in res_t5
+        assert "32%" not in res_t5
+        assert not any(c.isdigit() for c in res_t5)
+
+        with patch("utils.hf_models.get_hf_pipeline", return_value=None):
+            res_real = hf_enhance_bullet("built an API reducing latency by 45ms")
+        assert "45ms" in res_real
+
+    def test_placement_strategy_adapts_to_untested_pillars_and_real_gaps(self):
+        partial_data = {
+            "composite_score": 59,
+            "target_tier": "Tier-1 (FAANG / Quant / HFT / Top Unicorn)",
+            "tested_count": 1,
+            "pillars": {
+                "resume": {"name": "Resume ATS", "score": 85, "benchmark": 80, "gap": 0, "tested": True, "status": "Exceeds"},
+                "github": {"name": "GitHub Portfolio", "score": 50, "benchmark": 75, "gap": 25, "tested": False, "status": "Below Target"},
+                "interview": {"name": "Mock Interview", "score": 50, "benchmark": 80, "gap": 30, "tested": False, "status": "Below Target"},
+                "leetcode": {"name": "LeetCode DSA", "score": 50, "benchmark": 85, "gap": 35, "tested": False, "status": "Critical Gap"},
+            },
+        }
+        strat_partial = hf_generate_placement_strategy(partial_data)
+        joined_partial = " ".join(w["action"] + " " + w["focus"] for w in strat_partial["sprint_plan"])
+        assert "untested" in joined_partial.lower() or "baseline" in joined_partial.lower()
+        assert "3:1 interview-to-application" not in joined_partial
+        assert "GitHub" in strat_partial["priority_gap"] or "LeetCode" in strat_partial["priority_gap"]
+
+        all_tested_gh_gap = {
+            "composite_score": 76,
+            "target_tier": "Tier-1 (FAANG / Quant / HFT / Top Unicorn)",
+            "tested_count": 4,
+            "pillars": {
+                "resume": {"name": "Resume ATS", "score": 88, "benchmark": 80, "gap": 0, "tested": True, "status": "Exceeds", "advice": "Benchmark exceeded."},
+                "github": {"name": "GitHub Portfolio", "score": 42, "benchmark": 75, "gap": 33, "tested": True, "status": "Critical Gap", "advice": "Add tests and documentation to top repos."},
+                "interview": {"name": "Mock Interview", "score": 86, "benchmark": 80, "gap": 0, "tested": True, "status": "Exceeds", "advice": "Benchmark exceeded."},
+                "leetcode": {"name": "LeetCode DSA", "score": 90, "benchmark": 85, "gap": 0, "tested": True, "status": "Exceeds", "advice": "Benchmark exceeded."},
+            },
+        }
+        strat_gh = hf_generate_placement_strategy(all_tested_gh_gap)
+        assert "GitHub" in strat_gh["priority_gap"]
+        assert "LeetCode" in strat_gh["strongest_pillar"]
+        week3_text = (strat_gh["sprint_plan"][2]["focus"] + " " + strat_gh["sprint_plan"][2]["action"]).lower()
+        assert "conduct 3 timed mock interview sessions" not in week3_text
