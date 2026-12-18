@@ -266,3 +266,78 @@ class TestValidateGitHubUsername:
         too_long = "a" * 40
         with pytest.raises(ValueError, match="Invalid GitHub username"):
             validate_github_username(too_long)
+
+
+def test_analyze_readme_structure_detects_engineering_sections():
+    from utils.github_fetcher import analyze_readme_structure
+
+    md = (
+        "# Project\n## Architecture\nMicroservices diagram.\n"
+        "## Installation\n```bash\npip install -r requirements.txt\n```\n"
+        "## Usage\nRun app.\n![demo](https://img.png)\n" + ("word " * 120)
+    )
+    res = analyze_readme_structure(md)
+    assert res["readme_score"] >= 70
+    assert "architecture" in res["sections"]
+    assert "setup" in res["sections"]
+    assert "usage" in res["sections"]
+
+
+def test_inspect_repo_engineering_detects_tests_ci_and_commit_cadence():
+    from unittest.mock import patch, MagicMock
+    from utils.github_fetcher import inspect_repo_engineering
+
+    tree_resp = MagicMock(status_code=200, json=lambda: {
+        "truncated": False,
+        "tree": [
+            {"path": "src/app.py", "type": "blob"},
+            {"path": "tests/test_app.py", "type": "blob"},
+            {"path": ".github/workflows/ci.yml", "type": "blob"},
+            {"path": "Dockerfile", "type": "blob"},
+            {"path": "requirements.txt", "type": "blob"},
+        ],
+    })
+    readme_resp = MagicMock(status_code=200, text="# App\n## Installation\npip install\n## Usage\nrun")
+    commits_resp = MagicMock(status_code=200, json=lambda: [
+        {"commit": {"message": "feat: add async queue worker", "author": {"date": "2026-12-10T10:00:00Z"}}},
+        {"commit": {"message": "test: cover edge cases in parser", "author": {"date": "2026-12-01T10:00:00Z"}}},
+    ])
+    with patch("utils.github_fetcher._session.get", side_effect=[tree_resp, readme_resp, commits_resp]):
+        res = inspect_repo_engineering("octocat", "demo-repo", default_branch="main")
+    assert res["deep_inspected"] is True
+    assert res["has_tests"] is True
+    assert res["has_ci"] is True
+    assert res["has_container_or_deploy"] is True
+    assert res["has_dependency_manifest"] is True
+    assert res["active_days_span"] == 9
+    assert res["meaningful_commit_ratio"] == 1.0
+    assert res["is_single_commit_dump"] is False
+
+
+def test_inspect_repo_engineering_handles_empty_repo_409():
+    from unittest.mock import patch, MagicMock
+    from utils.github_fetcher import inspect_repo_engineering
+
+    empty_resp = MagicMock(status_code=409)
+    readme_resp = MagicMock(status_code=404)
+    commits_resp = MagicMock(status_code=409)
+    with patch("utils.github_fetcher._session.get", side_effect=[empty_resp, readme_resp, commits_resp]):
+        res = inspect_repo_engineering("octocat", "empty-repo")
+    assert res["deep_inspected"] is False
+    assert res["has_tests"] is False
+
+
+def test_fetch_complete_github_data_respects_low_rate_limit():
+    from unittest.mock import patch
+    from utils.github_fetcher import fetch_complete_github_data
+
+    profile = {"login": "octocat", "_rate_limit_remaining": "8"}
+    repos = [{"name": "r1", "fork": False, "stargazers_count": 5, "default_branch": "main", "size": 100}]
+    with patch("utils.github_fetcher.get_user_profile", return_value=profile), \
+         patch("utils.github_fetcher.get_user_repos", return_value=repos), \
+         patch("utils.github_fetcher.get_repo_languages", return_value={"Python": 1000}), \
+         patch("utils.github_fetcher.inspect_repo_engineering") as mock_deep:
+        data = fetch_complete_github_data("octocat")
+    mock_deep.assert_not_called()
+    assert data["deep_inspection_status"] == "skipped_rate_limit"
+

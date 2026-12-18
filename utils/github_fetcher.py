@@ -8,6 +8,7 @@ Includes retry logic for transient errors and pagination for users with 100+ rep
 import logging
 import os
 import re
+from datetime import datetime
 from typing import Dict, List, Any, Optional
 
 import requests
@@ -224,14 +225,236 @@ def get_repo_readme_preview(
     return None
 
 
+_LOW_SIGNAL_COMMITS = {
+    "update", "updates", "updated", "fix", "fixed", "wip", "initial commit",
+    "first commit", "init", "test", "testing", "asdf", "misc", "cleanup",
+    "minor", "changes", "commit", "save", "done", "temp", "push",
+}
+
+_SOURCE_EXTENSIONS = (
+    ".py", ".js", ".ts", ".tsx", ".jsx", ".go", ".rs", ".java", ".cpp", ".cc",
+    ".c", ".h", ".hpp", ".cs", ".rb", ".php", ".kt", ".swift", ".scala",
+    ".html", ".css", ".scss", ".sql",
+)
+
+_README_SECTION_PATTERNS = {
+    "architecture": re.compile(r"\b(architecture|design|system design|overview|how it works|pipeline|diagram)\b", re.I),
+    "setup": re.compile(r"\b(install|installation|setup|getting started|quick start|prerequisites|configuration)\b", re.I),
+    "usage": re.compile(r"\b(usage|examples?|api|endpoints?|commands?|running|demo)\b", re.I),
+    "testing": re.compile(r"\b(testing|tests|ci/cd|benchmarks?|evaluation)\b", re.I),
+    "tech_stack": re.compile(r"\b(tech stack|technologies|built with|dependencies)\b", re.I),
+}
+
+
+def analyze_readme_structure(readme_text: Optional[str]) -> Dict[str, Any]:
+    """
+    Audit a repository README's structural engineering depth (0-100) without
+    requiring an LLM. Evaluates length, headings, key sections, code blocks, and diagrams.
+    """
+    if not readme_text or not readme_text.strip():
+        return {"readme_score": 0, "word_count": 0, "heading_count": 0, "sections": []}
+
+    words = readme_text.split()
+    word_count = len(words)
+    headings = re.findall(r"(?m)^#{1,6}\s+(.+)$", readme_text)
+    heading_count = len(headings)
+
+    sections = [
+        name for name, pat in _README_SECTION_PATTERNS.items()
+        if pat.search(readme_text)
+    ]
+    has_code_block = "```" in readme_text
+    has_media = bool(re.search(r"!\[[^\]]*\]\([^)]+\)|<img\s", readme_text, re.I))
+
+    score = 0
+    if word_count >= 120:
+        score += 25
+    elif word_count >= 60:
+        score += 15
+    elif word_count >= 25:
+        score += 8
+    else:
+        score += 3
+
+    if heading_count >= 3:
+        score += 15
+    elif heading_count >= 2:
+        score += 10
+    elif heading_count >= 1:
+        score += 5
+
+    if len(sections) >= 3:
+        score += 35
+    elif len(sections) == 2:
+        score += 25
+    elif len(sections) == 1:
+        score += 15
+
+    if has_code_block:
+        score += 15
+    if has_media:
+        score += 10
+
+    return {
+        "readme_score": min(score, 100),
+        "word_count": word_count,
+        "heading_count": heading_count,
+        "sections": sections,
+    }
+
+
+def inspect_repo_engineering(
+    owner: str,
+    repo_name: str,
+    default_branch: str = "main",
+    token: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Perform a budgeted deep engineering inspection of a single repository:
+    1) Recursive file tree (tests, CI/CD, container/deploy, manifests, lint/typing)
+    2) README structural depth (up to 6000 chars)
+    3) Recent 30 commits (cadence span, unique days, meaningful commit hygiene)
+    """
+    result: Dict[str, Any] = {
+        "deep_inspected": False,
+        "has_tests": False,
+        "has_ci": False,
+        "has_container_or_deploy": False,
+        "has_dependency_manifest": False,
+        "has_lint_or_typing": False,
+        "source_file_count": 0,
+        "readme_score": 0,
+        "readme_sections": [],
+        "commit_count_sampled": 0,
+        "active_days_span": 0,
+        "unique_commit_days": 0,
+        "meaningful_commit_ratio": 0.0,
+        "is_single_commit_dump": False,
+        "sample_commit_messages": [],
+    }
+
+    try:
+        clean_owner = validate_github_username(owner)
+        clean_repo = validate_repo_name(repo_name)
+    except ValueError as e:
+        logger.warning("Invalid owner or repository name for deep inspection: %s", e)
+        return result
+
+    branch = (default_branch or "main").strip() or "main"
+    headers = _get_headers(token)
+
+    # 1. File Tree Inspection
+    tree_ok = False
+    tree_url = f"{GITHUB_API_BASE}/repos/{clean_owner}/{clean_repo}/git/trees/{branch}"
+    try:
+        tree_resp = _session.get(tree_url, headers=headers, params={"recursive": "1"}, timeout=10)
+        if tree_resp.status_code == 200:
+            tree_ok = True
+            items = tree_resp.json().get("tree", []) or []
+            for item in items:
+                if item.get("type") not in ("blob", None):
+                    continue
+                path = str(item.get("path", ""))
+                lower_path = path.lower()
+                basename = lower_path.rsplit("/", 1)[-1]
+
+                if re.search(
+                    r"(?:^|/)(?:test|tests|__tests__|spec|specs)(?:/|$)|"
+                    r"(?:^|/)(?:test_[^/]+|[^/]+_test\.[^/]+|[^/]+\.(?:test|spec)\.[^/]+)$",
+                    lower_path,
+                ):
+                    result["has_tests"] = True
+                if (
+                    lower_path.startswith(".github/workflows/")
+                    or lower_path.startswith(".circleci/")
+                    or basename in {".gitlab-ci.yml", "jenkinsfile", "azure-pipelines.yml"}
+                ):
+                    result["has_ci"] = True
+                if basename in {
+                    "dockerfile", "docker-compose.yml", "docker-compose.yaml",
+                    "vercel.json", "render.yaml", "procfile", "fly.toml", "netlify.toml",
+                } or lower_path.startswith(("k8s/", "kubernetes/", "helm/")):
+                    result["has_container_or_deploy"] = True
+                if basename in {
+                    "package.json", "pyproject.toml", "requirements.txt", "setup.py",
+                    "go.mod", "cargo.toml", "pom.xml", "build.gradle", "gemfile", "composer.json",
+                }:
+                    result["has_dependency_manifest"] = True
+                if (
+                    basename in {"tsconfig.json", "mypy.ini", "ruff.toml", ".ruff.toml", ".flake8", "pyrightconfig.json"}
+                    or basename.startswith((".eslintrc", ".prettierrc"))
+                ):
+                    result["has_lint_or_typing"] = True
+                if lower_path.endswith(_SOURCE_EXTENSIONS):
+                    result["source_file_count"] += 1
+    except requests.RequestException as e:
+        logger.warning("Tree fetch failed for %s/%s: %s", clean_owner, clean_repo, e)
+
+    # 2. README Structural Audit
+    readme_text = get_repo_readme_preview(clean_owner, clean_repo, token=token, max_length=6000)
+    if readme_text is not None:
+        readme_audit = analyze_readme_structure(readme_text)
+        result["readme_score"] = readme_audit["readme_score"]
+        result["readme_sections"] = readme_audit["sections"]
+
+    # 3. Commit History & Cadence
+    commits_ok = False
+    commits_url = f"{GITHUB_API_BASE}/repos/{clean_owner}/{clean_repo}/commits"
+    try:
+        commits_resp = _session.get(commits_url, headers=headers, params={"per_page": 30}, timeout=10)
+        if commits_resp.status_code == 200:
+            commits_data = commits_resp.json()
+            if isinstance(commits_data, list) and commits_data:
+                commits_ok = True
+                messages: List[str] = []
+                dates: List[datetime] = []
+                meaningful_count = 0
+
+                for entry in commits_data:
+                    commit_obj = entry.get("commit", {}) if isinstance(entry, dict) else {}
+                    raw_msg = str(commit_obj.get("message", "")).splitlines()[0].strip() if commit_obj.get("message") else ""
+                    if raw_msg:
+                        messages.append(raw_msg)
+                        clean_msg = re.sub(r"[^\w\s]", "", raw_msg.lower()).strip()
+                        if clean_msg not in _LOW_SIGNAL_COMMITS and len(clean_msg.split()) >= 2:
+                            meaningful_count += 1
+
+                    author_obj = commit_obj.get("author") or commit_obj.get("committer") or {}
+                    date_str = author_obj.get("date")
+                    if date_str:
+                        try:
+                            dates.append(datetime.fromisoformat(str(date_str).replace("Z", "+00:00")))
+                        except ValueError:
+                            pass
+
+                result["commit_count_sampled"] = len(commits_data)
+                result["sample_commit_messages"] = messages[:5]
+                if messages:
+                    result["meaningful_commit_ratio"] = round(meaningful_count / len(messages), 2)
+                if dates:
+                    unique_days = {d.date() for d in dates}
+                    result["unique_commit_days"] = len(unique_days)
+                    if len(dates) >= 2:
+                        result["active_days_span"] = (max(dates).date() - min(dates).date()).days
+                result["is_single_commit_dump"] = (
+                    len(commits_data) <= 2 and result["source_file_count"] >= 5
+                )
+    except requests.RequestException as e:
+        logger.warning("Commits fetch failed for %s/%s: %s", clean_owner, clean_repo, e)
+
+    result["deep_inspected"] = bool(tree_ok or commits_ok or readme_text is not None)
+    return result
+
+
 def fetch_complete_github_data(
     username: str,
     token: Optional[str] = None,
     fetch_top_repo_languages: bool = True,
+    max_deep_repos: int = 5,
 ) -> Dict[str, Any]:
     """
     Convenience orchestrator: Fetches profile, repos, aggregated language breakdown,
-    and detailed metrics for analysis.
+    budgeted deep repository engineering signals, and detailed metrics for analysis.
     """
     profile = get_user_profile(username, token=token)
     repos = get_user_repos(username, token=token)
@@ -273,12 +496,43 @@ def fetch_complete_github_data(
     repos_with_homepage = sum(1 for r in original_repos if r.get("homepage") and r["homepage"].strip().startswith("http"))
     repos_with_topics = sum(1 for r in original_repos if r.get("topics") and len(r["topics"]) > 0)
 
-    # Sort top original repos by stars, then updated_at
+    # Sort top original repos by stars, then pushed_at / updated_at
     top_repos = sorted(
         original_repos,
-        key=lambda x: (x.get("stargazers_count", 0), x.get("updated_at", "")),
+        key=lambda x: (x.get("stargazers_count", 0), x.get("pushed_at", x.get("updated_at", ""))),
         reverse=True,
     )
+
+    # Rate-budgeted deep inspection of top non-empty original repos
+    remaining_raw = profile.get("_rate_limit_remaining") if isinstance(profile, dict) else None
+    remaining: Optional[int] = None
+    if remaining_raw is not None:
+        try:
+            remaining = int(remaining_raw)
+        except (TypeError, ValueError):
+            remaining = None
+
+    if max_deep_repos <= 0 or (remaining is not None and remaining < 15):
+        deep_inspection_status = "skipped_rate_limit"
+        deep_budget = 0
+    elif remaining is not None and remaining < 30:
+        deep_inspection_status = "budget_capped"
+        deep_budget = min(2, max_deep_repos)
+    else:
+        deep_inspection_status = "complete"
+        deep_budget = max_deep_repos
+
+    deep_inspections: Dict[str, Dict[str, Any]] = {}
+    if deep_budget > 0:
+        deep_candidates = [r for r in top_repos if r.get("name") and r.get("size", 1) > 0][:deep_budget]
+        for r in deep_candidates:
+            r_name = r["name"]
+            deep_inspections[r_name] = inspect_repo_engineering(
+                username,
+                r_name,
+                default_branch=r.get("default_branch") or "main",
+                token=token,
+            )
 
     return {
         "profile": profile,
@@ -288,6 +542,8 @@ def fetch_complete_github_data(
         "top_repos": top_repos,
         "language_bytes": language_bytes_agg,
         "language_repo_counts": language_repo_counts,
+        "deep_inspections": deep_inspections,
+        "deep_inspection_status": deep_inspection_status,
         "stats": {
             "total_public_repos": len(repos),
             "original_repo_count": len(original_repos),
