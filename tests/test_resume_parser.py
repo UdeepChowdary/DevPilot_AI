@@ -254,6 +254,37 @@ class TestSectionPatterns:
         assert "AWS Certified Developer" in sections["certifications"]
         assert "AWS Certified Developer" not in sections["projects"]
 
+    def test_extracurricular_not_merged_into_leadership(self):
+        resume = (
+            "LEADERSHIP\n"
+            "- President of Coding Club, mentored 40 freshmen.\n\n"
+            "EXTRA-CURRICULAR ACTIVITIES\n"
+            "- Captain of university basketball team.\n"
+            "- Organized annual college tech fest.\n"
+        )
+        sections = detect_sections(resume)
+        assert "leadership" in sections
+        assert "extracurricular" in sections
+        assert "President of Coding Club" in sections["leadership"]
+        assert "Captain of university basketball team" in sections["extracurricular"]
+        assert "Captain of university basketball team" not in sections["leadership"]
+
+    @pytest.mark.parametrize("header,expected_key", [
+        ("Extracurricular Activities", "extracurricular"),
+        ("Extra Curricular Activities", "extracurricular"),
+        ("Extra-Curricular Activities", "extracurricular"),
+        ("Co-Curricular Activities", "extracurricular"),
+        ("Relevant Coursework", "coursework"),
+        ("Hobbies & Interests", "interests"),
+        ("Coding Profiles", "profiles"),
+    ])
+    def test_additional_resume_sections_detected_independently(self, header, expected_key):
+        resume = f"PROJECTS\n- Built API.\n\n{header}\n- Sample entry under {header}.\n"
+        sections = detect_sections(resume)
+        assert expected_key in sections
+        assert f"Sample entry under {header}" in sections[expected_key]
+        assert f"Sample entry under {header}" not in sections["projects"]
+
 
 class TestExtractTextFileLimits:
     def test_oversized_file_rejected(self):

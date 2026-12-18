@@ -53,8 +53,9 @@ _CERTIFICATIONS_CORE = (
     r"(?:certifications?|certificates?|licenses?|awards?|achievements?|honors?|recognition)"
 )
 _CERTIFICATIONS_SECONDARY = rf"(?:{_CERTIFICATIONS_CORE}|courses)"
+_EXTRACURRICULAR_CORE = r"(?:(?:extra|co)[-\s]?curricular(?:s|\s+activities|\s+involvement)?)"
 _LEADERSHIP_CORE = (
-    r"(?:leadership|extracurricular(?:s|\s+activities)?|volunteer(?:\s+experience|\s+work)?|"
+    rf"(?:leadership|{_EXTRACURRICULAR_CORE}|volunteer(?:\s+experience|\s+work)?|"
     r"positions\s+of\s+responsibility|community\s+involvement)"
 )
 
@@ -68,6 +69,29 @@ SECTION_PATTERNS = {
     "certifications": _compound_section_pattern(_CERTIFICATIONS_CORE, _CERTIFICATIONS_SECONDARY),
     "leadership": _compound_section_pattern(_LEADERSHIP_CORE),
     "publications": _compound_section_pattern(r"(?:publications?|research\s+papers?|patents?)"),
+}
+
+# Granular extra section patterns so distinct sections (e.g. Extracurriculars after Leadership)
+# are preserved separately in Parsed Content instead of merging into a parent bucket.
+_EXTRA_SECTION_PATTERNS = {
+    "extracurricular": _compound_section_pattern(
+        _EXTRACURRICULAR_CORE,
+        rf"(?:{_EXTRACURRICULAR_CORE}|volunteer(?:\s+experience|\s+work)?|community\s+(?:service|involvement))",
+    ),
+    "volunteering": _compound_section_pattern(
+        r"(?:volunteer(?:ing|\s+experience|\s+work)?|community\s+(?:service|involvement))"
+    ),
+    "coursework": _compound_section_pattern(r"(?:relevant\s+|key\s+)?(?:coursework|courses)"),
+    "hackathons": _compound_section_pattern(r"(?:hackathons?|coding\s+competitions?|competitions?)"),
+    "profiles": _compound_section_pattern(
+        r"(?:(?:coding|online|developer|social|competitive\s+programming)\s+profiles?|competitive\s+programming)"
+    ),
+    "interests": _compound_section_pattern(r"(?:personal\s+)?(?:interests|hobbies)"),
+    "references": re.compile(r"^references(?:\s+available\s+upon\s+request)?$", re.IGNORECASE),
+    "declaration": re.compile(r"^declaration$", re.IGNORECASE),
+}
+_STANDALONE_EXTRA_PATTERNS = {
+    "languages": _compound_section_pattern(r"(?:spoken\s+|known\s+)?languages"),
 }
 
 
@@ -181,13 +205,37 @@ _BULLET_LINE_RE = re.compile(
 )
 
 
-def _match_section_name(candidate: str) -> str | None:
+_AWARDS_ONLY_RE = _compound_section_pattern(r"(?:awards?|achievements?|honors?|recognition)")
+
+
+def _match_section_name(
+    candidate: str,
+    existing_sections: dict[str, list[str]] | None = None,
+    inline_colon: bool = False,
+) -> str | None:
     """Return matching section key if candidate text is a valid section heading."""
     clean = re.sub(r"^[\W_]+|[\W_]+$", "", candidate).strip()
     if not (2 <= len(clean) <= 65 and len(clean.split()) <= 7 and not clean.endswith(".")):
         return None
+
+    for extra_name, extra_pat in _EXTRA_SECTION_PATTERNS.items():
+        if extra_pat.match(clean):
+            return extra_name
+
+    if not inline_colon:
+        for st_name, st_pat in _STANDALONE_EXTRA_PATTERNS.items():
+            if st_pat.match(clean):
+                return st_name
+
     for section_name, pattern in SECTION_PATTERNS.items():
         if pattern.match(clean):
+            if (
+                section_name == "certifications"
+                and existing_sections
+                and any(l.strip() for l in existing_sections.get("certifications", []))
+                and _AWARDS_ONLY_RE.match(clean)
+            ):
+                return "achievements"
             return section_name
     return None
 
@@ -195,9 +243,9 @@ def _match_section_name(candidate: str) -> str | None:
 def detect_sections(text: str) -> dict[str, str]:
     """
     Split resume text into sections based on common header keywords.
-    Uses strict header matching (supporting compound headings like 'Certifications & Awards'
-    and inline colon headers like 'Technical Skills: Python, Docker') while ignoring
-    bullet lines and mid-sentence prose.
+    Uses strict header matching (supporting compound headings like 'Certifications & Awards',
+    separate extracurricular/coursework/interests/profiles sections, and inline colon headers)
+    while ignoring bullet lines and mid-sentence prose.
     Returns a dict mapping section name -> section text.
     """
     lines = text.splitlines()
@@ -213,14 +261,14 @@ def detect_sections(text: str) -> dict[str, str]:
 
         matched = False
         if not _BULLET_LINE_RE.match(line):
-            sec_match = _match_section_name(stripped)
+            sec_match = _match_section_name(stripped, existing_sections=sections, inline_colon=False)
             if sec_match:
                 current_section = sec_match
                 sections.setdefault(sec_match, [])
                 matched = True
             elif ":" in stripped:
                 prefix, remainder = stripped.split(":", 1)
-                sec_match = _match_section_name(prefix)
+                sec_match = _match_section_name(prefix, existing_sections=sections, inline_colon=True)
                 if sec_match:
                     current_section = sec_match
                     sections.setdefault(sec_match, [])
