@@ -273,6 +273,8 @@ class TestSectionPatterns:
         ("Extracurricular Activities", "extracurricular"),
         ("Extra Curricular Activities", "extracurricular"),
         ("Extra-Curricular Activities", "extracurricular"),
+        ("EXTRA\u2013CURRICULAR ACTIVITIES", "extracurricular"),
+        ("EXTRA - CURRICULAR ACTIVITIES", "extracurricular"),
         ("Co-Curricular Activities", "extracurricular"),
         ("Relevant Coursework", "coursework"),
         ("Hobbies & Interests", "interests"),

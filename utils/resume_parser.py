@@ -53,7 +53,7 @@ _CERTIFICATIONS_CORE = (
     r"(?:certifications?|certificates?|licenses?|awards?|achievements?|honors?|recognition)"
 )
 _CERTIFICATIONS_SECONDARY = rf"(?:{_CERTIFICATIONS_CORE}|courses)"
-_EXTRACURRICULAR_CORE = r"(?:(?:extra|co)[-\s]?curricular(?:s|\s+activities|\s+involvement)?)"
+_EXTRACURRICULAR_CORE = r"(?:(?:extra|co)(?:\s*-\s*|\s+)?curricular(?:s|\s+activities|\s+involvement)?)"
 _LEADERSHIP_CORE = (
     rf"(?:leadership|{_EXTRACURRICULAR_CORE}|volunteer(?:\s+experience|\s+work)?|"
     r"positions\s+of\s+responsibility|community\s+involvement)"
@@ -208,13 +208,17 @@ _BULLET_LINE_RE = re.compile(
 _AWARDS_ONLY_RE = _compound_section_pattern(r"(?:awards?|achievements?|honors?|recognition)")
 
 
+_UNICODE_DASHES_RE = re.compile(r"[\u2010-\u2015\u2212]")
+
+
 def _match_section_name(
     candidate: str,
     existing_sections: dict[str, list[str]] | None = None,
     inline_colon: bool = False,
 ) -> str | None:
     """Return matching section key if candidate text is a valid section heading."""
-    clean = re.sub(r"^[\W_]+|[\W_]+$", "", candidate).strip()
+    normalized = _UNICODE_DASHES_RE.sub("-", candidate)
+    clean = re.sub(r"^[\W_]+|[\W_]+$", "", normalized).strip()
     if not (2 <= len(clean) <= 65 and len(clean.split()) <= 7 and not clean.endswith(".")):
         return None
 
