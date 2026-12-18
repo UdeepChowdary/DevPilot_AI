@@ -680,10 +680,12 @@ if "gh_data" in st.session_state and "gh_audit" in st.session_state:
         with c_btn_col1:
             trigger_critique = st.button("Generate AI Recruiter Critique & Resume Bullets", type="primary", use_container_width=True)
         with c_btn_col2:
-            if st.session_state.get("gh_ai_critique"):
-                if st.button("🔄 Regenerate Critique", use_container_width=True):
-                    st.session_state["gh_ai_critique"] = None
-                    st.rerun()
+            st.button(
+                "🔄 Clear Critique",
+                use_container_width=True,
+                disabled=not bool(st.session_state.get("gh_ai_critique")) and not trigger_critique,
+                on_click=lambda: st.session_state.update({"gh_ai_critique": None}),
+            )
 
         if trigger_critique:
             if gh_engine_choice == "gemini" and not ai_key_to_use:
@@ -691,7 +693,6 @@ if "gh_data" in st.session_state and "gh_audit" in st.session_state:
             with st.spinner(f"Analyzing portfolio repositories with {gh_engine_choice.upper()} Engine..."):
                 critique = generate_ai_critique(gh_data, audit, api_key=ai_key_to_use, engine=gh_engine_choice)
                 st.session_state["gh_ai_critique"] = critique
-                st.rerun()
 
         critique = st.session_state.get("gh_ai_critique")
         if critique:

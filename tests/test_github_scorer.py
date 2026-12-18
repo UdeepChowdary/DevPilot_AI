@@ -406,4 +406,38 @@ def test_fetch_complete_github_data_accounts_for_spent_language_calls_and_403():
     assert data["deep_inspection_status"] == "skipped_rate_limit"
 
 
+def test_github_tab4_critique_does_not_call_st_rerun():
+    import ast
+    from pathlib import Path
+
+    page_path = Path(__file__).resolve().parent.parent / "pages" / "2_GitHub_Analyzer.py"
+    source = page_path.read_text(encoding="utf-8")
+    tree = ast.parse(source)
+
+    rerun_lines = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.With):
+            for item in node.items:
+                ctx = item.context_expr
+                if (
+                    isinstance(ctx, ast.Subscript)
+                    and isinstance(ctx.value, ast.Name)
+                    and ctx.value.id == "tabs"
+                    and isinstance(ctx.slice, ast.Constant)
+                    and ctx.slice.value == 3
+                ):
+                    for sub in ast.walk(node):
+                        if (
+                            isinstance(sub, ast.Call)
+                            and isinstance(sub.func, ast.Attribute)
+                            and isinstance(sub.func.value, ast.Name)
+                            and sub.func.value.id == "st"
+                            and sub.func.attr == "rerun"
+                        ):
+                            rerun_lines.append(sub.lineno)
+
+    assert rerun_lines == [], f"st.rerun() inside tabs[3] resets active tab to Tab 1 at lines {rerun_lines}"
+
+
+
 
