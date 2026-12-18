@@ -265,3 +265,43 @@ class TestScoreResume:
         result = score_resume(sample_resume_text, None, sample_resume_sections)
         assert isinstance(result["strengths"], list)
         assert isinstance(result["weaknesses"], list)
+
+
+def test_verify_skill_evidence_separates_proven_and_claimed():
+    from utils.ats_scorer import verify_skill_evidence
+
+    sections = {
+        "skills": "Python, Docker, Kubernetes, Rust",
+        "experience": "Engineered FastAPI microservices in Python deployed with Docker.",
+        "projects": "Built CLI tool.",
+    }
+    res = verify_skill_evidence(sections)
+    assert "python" in res["proven_skills"]
+    assert "docker" in res["proven_skills"]
+    assert "kubernetes" in res["claimed_only_skills"]
+    assert "rust" in res["claimed_only_skills"]
+    assert 0.0 < res["evidence_ratio"] < 1.0
+
+
+def test_audit_resume_bullets_grades_strong_vs_weak():
+    from utils.ats_scorer import audit_resume_bullets
+
+    bullets = [
+        "Architected Python and Redis caching pipeline serving 50k users, cutting p99 latency by 42%.",
+        "Worked on backend tasks.",
+    ]
+    audits = audit_resume_bullets(bullets, target_skills=["python", "redis"])
+    assert len(audits) == 2
+    assert audits[0]["grade"] == "Strong"
+    assert audits[0]["score"] >= 80
+    assert audits[1]["grade"] == "Weak"
+    assert audits[1]["fix_hint"]
+
+
+def test_score_resume_includes_deep_diagnostics_and_handles_empty_bullets():
+    res = score_resume("Short plain text resume without bullets.", None, {"skills": "Python"})
+    assert 0 <= res["total"] <= 100
+    assert "bullet_audits" in res and res["bullet_audits"] == []
+    assert "skill_verification" in res
+    assert "jd_tiers" in res
+

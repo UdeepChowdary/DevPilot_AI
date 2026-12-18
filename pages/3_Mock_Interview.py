@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from utils.interview_coach import (
     generate_interview_questions,
     evaluate_candidate_answer,
+    generate_follow_up_question,
     summarize_interview_session,
     analyze_communication_delivery,
 )
@@ -517,7 +518,13 @@ else:
         st.caption("You can speak using your microphone, type directly, or combine both.")
 
         ans_key = f"answer_text_q_{curr_q['id']}"
+        pending_ans_key = f"_pending_answer_text_q_{curr_q['id']}"
+        if pending_ans_key in st.session_state:
+            st.session_state[ans_key] = st.session_state.pop(pending_ans_key)
+            st.session_state["candidate_answers"][curr_q['id']] = st.session_state[ans_key]
         saved_text = st.session_state["candidate_answers"].get(curr_q['id'], "")
+        if ans_key not in st.session_state:
+            st.session_state[ans_key] = saved_text
 
         # Microphone input using native Streamlit audio_input
         audio_val = st.audio_input("🎤 Record your spoken answer (optional)", key=f"audio_q_{curr_q['id']}")
@@ -540,17 +547,18 @@ else:
                                     contents=["Please transcribe this candidate's spoken interview answer accurately into English text. Return only the transcription without commentary.", part]
                                 )
                                 if resp.text:
-                                    saved_text = resp.text.strip()
-                                    st.session_state["candidate_answers"][curr_q['id']] = saved_text
+                                    transcribed = resp.text.strip()
+                                    st.session_state["candidate_answers"][curr_q['id']] = transcribed
+                                    st.session_state[ans_key] = transcribed
                                     st.success("Audio transcribed successfully!")
+                                    st.rerun()
                         except Exception as e:
                             st.warning(f"Audio transcription note: {e}. You can type or edit your answer directly below.")
             else:
-                st.caption("💡 Add a Gemini API key to enable auto-transcription. Your audio will still be submitted as-is.")
+                st.warning("💡 Audio transcription requires a Gemini API key. Enter a key in the sidebar or type your response below—recorded audio alone cannot be scored offline.")
 
         candidate_text = st.text_area(
             "Type or edit your response:",
-            value=saved_text,
             height=180,
             key=ans_key,
             placeholder="Structure your answer clearly. For behavioral: describe the Situation, Task, Actions you took, and measurable Results. For technical: explain architecture, data flow, tradeoffs, and testing...",
@@ -589,7 +597,8 @@ else:
 
         # Handle Answer Submission & Evaluation
         if eval_clicked:
-            # If audio is recorded but no text typed, auto-transcribe or use placeholder
+            audio_blocked = False
+            # If audio is recorded but no text typed, auto-transcribe with Gemini or block placeholder scoring
             if not candidate_text.strip() and audio_val is not None:
                 ai_key = get_active_gemini_key()
                 if ai_key:
@@ -608,16 +617,18 @@ else:
                                 if resp.text:
                                     candidate_text = resp.text.strip()
                                     st.session_state["candidate_answers"][curr_q['id']] = candidate_text
+                                    st.session_state[pending_ans_key] = candidate_text
                                     st.success("Audio auto-transcribed!")
                         except Exception as e:
-                            candidate_text = "[Audio response recorded — transcription unavailable]"
-                            st.session_state["candidate_answers"][curr_q['id']] = candidate_text
-                            st.caption(f"Transcription note: {e}")
+                            audio_blocked = True
+                            st.error(f"Audio transcription failed ({e}). Please type your answer below before submitting.")
                 else:
-                    candidate_text = "[Audio response recorded — no Gemini key for transcription]"
-                    st.session_state["candidate_answers"][curr_q['id']] = candidate_text
+                    audio_blocked = True
+                    st.warning("Offline mode cannot transcribe audio without a Gemini API key. Please type your response below or add a Gemini key before submitting.")
 
-            if not candidate_text.strip():
+            if audio_blocked:
+                pass
+            elif not candidate_text.strip():
                 st.warning("Please type or record a response before submitting.")
             else:
                 with st.spinner("Staff Engineer AI is analyzing your response across 4 dimensions..."):
@@ -638,6 +649,16 @@ else:
                         st.session_state["interview_evaluations"][existing_idx] = evaluation
                     else:
                         st.session_state["interview_evaluations"].append(evaluation)
+
+                    # Generate adaptive follow-up probe for any missed expectation or gap
+                    fu_probe = generate_follow_up_question(
+                        question_obj=curr_q,
+                        candidate_answer=candidate_text,
+                        evaluation=evaluation,
+                        api_key=ai_key,
+                        engine=eval_engine,
+                    )
+                    st.session_state.setdefault("interview_follow_ups", {})[curr_q["id"]] = fu_probe
 
                     # Also update interview_session in session_state for real-time sidebar KPI
                     st.session_state["interview_session"] = summarize_interview_session(
@@ -696,6 +717,17 @@ else:
                 for imp in curr_eval.get("areas_to_improve", []):
                     st.markdown(f"<div class='weakness-item'>• {html.escape(str(imp))}</div>", unsafe_allow_html=True)
 
+            if curr_eval.get("matched_expectations") or curr_eval.get("missing_expectations"):
+                matched_chips = "".join(
+                    f"<span class='stat-pill' style='border-color:#22c55e;color:#4ade80;'>✓ {html.escape(str(m))}</span> "
+                    for m in curr_eval.get("matched_expectations", [])
+                )
+                missing_chips = "".join(
+                    f"<span class='stat-pill' style='border-color:#ef4444;color:#f87171;'>✗ {html.escape(str(m))}</span> "
+                    for m in curr_eval.get("missing_expectations", [])
+                )
+                st.markdown(f"<div style='margin:0.6rem 0;'>{matched_chips}{missing_chips}</div>", unsafe_allow_html=True)
+
             if curr_eval.get("ideal_answer"):
                 st.markdown(f"""
 <div class="ideal-answer-box">
@@ -703,6 +735,55 @@ else:
     {html.escape(curr_eval['ideal_answer'])}
 </div>
 """, unsafe_allow_html=True)
+
+            fu_probe = st.session_state.get("interview_follow_ups", {}).get(curr_q["id"])
+            if fu_probe:
+                with st.expander(f"🔎 Adaptive Follow-Up Probe — Focus: {fu_probe.get('target_gap', 'Depth')}", expanded=True):
+                    fu_q_esc = html.escape(str(fu_probe["follow_up_question"]))
+                    st.markdown(f"<p><strong>Interviewer Follow-Up:</strong> {fu_q_esc}</p>", unsafe_allow_html=True)
+                    if fu_probe.get("hint"):
+                        st.caption(f"💡 Coaching Hint: {fu_probe['hint']}")
+                    fu_key = f"follow_up_ans_{curr_q['id']}"
+                    fu_reply = st.text_area(
+                        "Respond to the follow-up probe to refine your scorecard:",
+                        height=110,
+                        key=fu_key,
+                        placeholder="Address the specific gap or metric requested above...",
+                    )
+                    if st.button("Re-Evaluate With Follow-Up", key=f"fu_eval_btn_{curr_q['id']}"):
+                        if fu_reply.strip():
+                            combined_ans = (
+                                f"{curr_eval.get('candidate_answer', '')}\n\n"
+                                f"Follow-up elaboration ({fu_probe.get('target_gap', '')}): {fu_reply.strip()}"
+                            )
+                            ai_key = get_active_gemini_key()
+                            eval_engine = st.session_state.get("session_engine", st.session_state.get("interview_engine", "hf"))
+                            updated_eval = evaluate_candidate_answer(
+                                question_obj=curr_q,
+                                candidate_answer=combined_ans,
+                                role=st.session_state.get("session_role", "Software Engineer"),
+                                company_style=st.session_state.get("session_style", "General Tech"),
+                                api_key=ai_key,
+                                engine=eval_engine,
+                            )
+                            existing_idx = next((i for i, e in enumerate(st.session_state["interview_evaluations"]) if e["question_id"] == curr_q["id"]), None)
+                            if existing_idx is not None:
+                                st.session_state["interview_evaluations"][existing_idx] = updated_eval
+                            st.session_state["interview_follow_ups"][curr_q["id"]] = generate_follow_up_question(
+                                question_obj=curr_q,
+                                candidate_answer=combined_ans,
+                                evaluation=updated_eval,
+                                api_key=ai_key,
+                                engine=eval_engine,
+                            )
+                            st.session_state["interview_session"] = summarize_interview_session(
+                                evaluations=st.session_state["interview_evaluations"],
+                                role=st.session_state.get("session_role", "Software Engineer"),
+                                company_style=st.session_state.get("session_style", "General Tech"),
+                            )
+                            st.rerun()
+                        else:
+                            st.warning("Type your follow-up response first before re-evaluating.")
 
             st.markdown("<br>", unsafe_allow_html=True)
             if curr_idx < total_q - 1:

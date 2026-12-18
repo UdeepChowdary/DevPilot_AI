@@ -30,28 +30,68 @@ def generate_rule_based_critique(
     lang_str = ", ".join(top_langs) if top_langs else "modern software engineering tools"
 
     # Pitch
+    deep_map = profile_data.get("deep_inspections") or {}
+    featured_name = top_repos[0].get("name") if top_repos else "featured repositories"
+    featured_lang = (top_repos[0].get("language") or "Software Engineering") if top_repos else "Software Engineering"
+    has_tested_repo = any(isinstance(v, dict) and v.get("has_tests") for v in deep_map.values())
+    has_ci_repo = any(isinstance(v, dict) and v.get("has_ci") for v in deep_map.values())
+
+    pitch_traits = ["modular architecture"]
+    if has_tested_repo:
+        pitch_traits.append("automated test coverage")
+    if has_ci_repo:
+        pitch_traits.append("CI automation")
+
     elevator_pitch = (
-        f"Hi, I'm {name}, a software engineer specializing in {lang_str}. "
-        f"Across my GitHub, I focus on building practical applications with clean architecture and scalable backends. "
-        f"My featured work includes {top_repos[0]['name'] if top_repos else 'interactive web applications'}, "
-        f"where I engineered core modules emphasizing reliability and developer experience."
+        f"Hi, I'm {name}, a software engineer working primarily with {lang_str}. "
+        f"Across my GitHub, I focus on building practical projects emphasizing {' and '.join(pitch_traits)}. "
+        f"My featured repository is {featured_name} ({featured_lang}), "
+        f"where I implemented core features directly grounded in my public codebase."
     )
 
-    # Resume Bullets for Top Repos
+    # Resume Bullets for Top Repos (strictly grounded in repo & deep-inspection signals)
     resume_bullets = []
     for r in top_repos[:3]:
-        r_name = r.get("name", "Project")
-        r_lang = r.get("language", "Python")
-        r_desc = r.get("description") or "full-stack application"
-        stars = r.get("stargazers_count", 0)
+        r_name = r.get("name") or "Project"
+        r_lang = r.get("language") or "Software Engineering"
+        r_desc = (r.get("description") or f"{r_lang} software project").strip()
+        stars = int(r.get("stargazers_count", 0) or 0)
+        forks = int(r.get("forks_count", 0) or 0)
+        sig = deep_map.get(r_name) if isinstance(deep_map.get(r_name), dict) else {}
 
-        metric_hint = f"earning {stars} GitHub stars and positive developer adoption" if stars > 2 else "reducing latency by ~35% through modular design"
+        evidence_parts = []
+        if stars > 0:
+            evidence_parts.append(f"earning {stars} GitHub star{'s' if stars != 1 else ''}")
+        if forks > 0:
+            evidence_parts.append(f"{forks} fork{'s' if forks != 1 else ''}")
+        if sig.get("has_tests") and sig.get("has_ci"):
+            evidence_parts.append("backed by automated test suites and CI workflows")
+        elif sig.get("has_tests"):
+            evidence_parts.append("validated with automated test suites")
+        elif sig.get("has_ci"):
+            evidence_parts.append("with CI automation")
+        if r.get("homepage") or sig.get("has_container_or_deploy"):
+            evidence_parts.append("with deployment configuration")
+
+        if evidence_parts:
+            evidence_str = ", ".join(evidence_parts)
+            bullet_xyz = f"Built **{r_name}**, a {r_desc.lower().rstrip('.')} in **{r_lang}**, {evidence_str}."
+        else:
+            bullet_xyz = f"Engineered **{r_name}**, a {r_desc.lower().rstrip('.')} using **{r_lang}** [add benchmark or user-impact metric]."
+
+        focus_bits = []
+        if sig.get("has_tests"):
+            focus_bits.append("test design and edge-case coverage")
+        if r.get("homepage") or sig.get("has_container_or_deploy"):
+            focus_bits.append("live deployment setup")
+        if not focus_bits:
+            focus_bits.append(f"core {r_lang} design decisions and data structures")
 
         resume_bullets.append({
             "repo_name": r_name,
             "language": r_lang,
-            "bullet_xyz": f"Architected **{r_name}**, a {r_desc.lower().rstrip('.')}, utilizing **{r_lang}**; achieved optimized throughput and responsive UX ({metric_hint}).",
-            "recruiter_tip": f"Highlight system architecture decisions, data structures used, and any deployed demo links when discussing {r_name} in technical interviews.",
+            "bullet_xyz": bullet_xyz,
+            "recruiter_tip": f"Highlight {', '.join(focus_bits)} when walking an interviewer through {r_name}.",
         })
 
     # Recommended next project
@@ -65,18 +105,50 @@ def generate_rule_based_critique(
     else:
         capstone_suggestion = "Build a Production-Grade Cloud Microservice: Implement an end-to-end service featuring JWT authentication, automated test suites (pytest/jest), and GitHub Actions CI/CD."
 
+    talking_points = []
+    if top_repos:
+        r0 = top_repos[0]
+        r0_name = r0.get("name") or "your primary repo"
+        r0_lang = r0.get("language") or "your primary stack"
+        r0_desc = (r0.get("description") or "core features").strip()
+        r0_sig = deep_map.get(r0_name) if isinstance(deep_map.get(r0_name), dict) else {}
+        talking_points.append(
+            f"Walk through the architecture and core algorithms/data flow you implemented in {r0_name} ({r0_lang}) for '{r0_desc}'."
+        )
+        if r0_sig.get("has_tests"):
+            talking_points.append(
+                f"In {r0_name}, how did you structure your test suite and validate edge cases across {r0_lang} modules?"
+            )
+        else:
+            talking_points.append(
+                f"If you were scaling {r0_name} ({r0_lang}) for team maintenance, what automated tests or CI checks would you add first?"
+            )
+        if len(top_repos) > 1:
+            r1 = top_repos[1]
+            r1_name = r1.get("name") or "your second repo"
+            r1_lang = r1.get("language") or r0_lang
+            talking_points.append(
+                f"Compare technical trade-offs between {r0_name} ({r0_lang}) and {r1_name} ({r1_lang}), especially dependency choices and state/data modeling."
+            )
+        else:
+            talking_points.append(
+                f"What was the trickiest debugging issue or complexity bottleneck you solved in {r0_name} ({r0_lang})?"
+            )
+    else:
+        talking_points = [
+            f"Explain the core modules and technical trade-offs in your {lang_str} codebase.",
+            "Walk through how you verify correctness and handle edge cases in your projects.",
+            "Describe one architectural refactor you would prioritize next.",
+        ]
+
     return {
         "is_ai_generated": False,
         "ai_engine": "Rule-Based Heuristic",
-        "executive_summary": f"Portfolio shows strong technical foundation in {lang_str} with {len(top_repos)} original projects. Prioritizing live deployment links and detailed README architecture diagrams will significantly increase recruiter callbacks.",
+        "executive_summary": f"Portfolio shows technical experience across {lang_str} with {len(top_repos)} featured original project(s). Prioritizing automated tests, clear README documentation, and live deployments strengthens recruiter signal.",
         "elevator_pitch": elevator_pitch,
         "resume_bullets": resume_bullets,
         "capstone_recommendation": capstone_suggestion,
-        "interview_talking_points": [
-            f"Explain how you structured the state management and API contracts in {top_repos[0]['name'] if top_repos else 'your primary project'}.",
-            "Discuss trade-offs you made between different libraries, databases, or frameworks.",
-            "Walk through a challenging bug or performance bottleneck you resolved in one of your public repositories.",
-        ],
+        "interview_talking_points": talking_points,
     }
 
 
@@ -109,15 +181,22 @@ def generate_ai_critique(
     stats = profile_data.get("stats", {})
     score = audit_data.get("total_score", 0)
 
+    deep_map = profile_data.get("deep_inspections") or {}
     repos_context = []
     for r in top_repos:
+        r_name = r.get("name")
+        sig = deep_map.get(r_name) if isinstance(deep_map.get(r_name), dict) else {}
         repos_context.append({
-            "name": r.get("name"),
+            "name": r_name,
             "language": r.get("language"),
             "description": r.get("description"),
             "stars": r.get("stargazers_count", 0),
             "has_homepage": bool(r.get("homepage")),
             "topics": r.get("topics", []),
+            "has_tests": sig.get("has_tests"),
+            "has_ci": sig.get("has_ci"),
+            "has_container_or_deploy": sig.get("has_container_or_deploy"),
+            "readme_score": sig.get("readme_score"),
         })
 
     prompt = f"""

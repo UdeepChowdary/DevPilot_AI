@@ -258,9 +258,10 @@ def calculate_placement_readiness(
         if p["gap"] > 0 and p["tested"]:
             action_items.append(f"Close gap in {p['name']}: {p['advice']}")
 
-    if len(action_items) < 3:
-        action_items.append("Keep practicing daily active LeetCode streaks and weekly system design reviews.")
-        action_items.append("Apply to 5 Tier-2 companies as calibration screens before entering Tier-1 dream loops.")
+    if not action_items:
+        action_items.append(
+            f"All 4 pillar benchmarks are met for {target_tier.split(' ')[0]} — focus on tracking active applications and referrals."
+        )
 
     return {
         "composite_score": composite_score,

@@ -16,36 +16,82 @@ except ImportError:
 from utils.constants import ACTION_VERBS  # Single source of truth
 
 
-# Comprehensive section header patterns
+_HEADER_SEP = r"\s*(?:&|and|\/|\+|,)\s*"
+
+
+def _compound_section_pattern(primary: str, secondary: str | None = None) -> re.Pattern:
+    """Compile a case-insensitive regex matching single or compound section headers."""
+    tail = secondary if secondary is not None else primary
+    return re.compile(rf"^{primary}(?:{_HEADER_SEP}{tail})*$", re.IGNORECASE)
+
+
+_SUMMARY_CORE = (
+    r"(?:(?:professional|career|executive|personal)\s+)?"
+    r"(?:summary|objective|profile|about(?:\s+me)?|overview|biography)"
+)
+_EXPERIENCE_MODS = r"(?:work|professional|relevant|employment|internship|industry|software\s+engineering|engineering|practical|career)"
+_EXPERIENCE_CORE = (
+    rf"(?:{_EXPERIENCE_MODS}(?:{_HEADER_SEP}{_EXPERIENCE_MODS})*\s+)?"
+    r"(?:experience|history|background|employment|internships?|work)"
+)
+_EDUCATION_CORE = (
+    r"(?:(?:education|academic|academics|qualifications?|degrees?|educational\s+background|academic\s+background)"
+    r"(?:\s*(?:&|and|\/)\s*(?:education|qualifications?|degrees?|training|coursework))?)"
+)
+_SKILLS_CORE = (
+    r"(?:(?:technical|core|key|professional|programming|software)\s+)?"
+    r"(?:skills|competencies|technologies|tools|stack|tech\s+stack|frameworks|expertise|proficiencies)"
+)
+_SKILLS_SECONDARY = rf"(?:{_SKILLS_CORE}|languages|libraries|platforms)"
+_PROJECTS_MODS = r"(?:key|featured|personal|academic|technical|selected|major|capstone|engineering|software|research)"
+_PROJECTS_CORE = (
+    rf"(?:{_PROJECTS_MODS}(?:{_HEADER_SEP}{_PROJECTS_MODS})*\s+)?"
+    r"(?:projects|portfolio|open\s+source)"
+)
+_CERTIFICATIONS_CORE = (
+    r"(?:(?:professional|technical)\s+)?"
+    r"(?:certifications?|certificates?|licenses?|awards?|achievements?|honors?|recognition)"
+)
+_CERTIFICATIONS_SECONDARY = rf"(?:{_CERTIFICATIONS_CORE}|courses)"
+_EXTRACURRICULAR_CORE = r"(?:(?:extra|co)(?:\s*-\s*|\s+)?curricular(?:s|\s+activities|\s+involvement)?)"
+_LEADERSHIP_CORE = (
+    rf"(?:leadership|{_EXTRACURRICULAR_CORE}|volunteer(?:\s+experience|\s+work)?|"
+    r"positions\s+of\s+responsibility|community\s+involvement)"
+)
+
+# Comprehensive section header patterns (supports compound headings like "Certifications & Awards")
 SECTION_PATTERNS = {
-    "summary": re.compile(
-        r"^(professional\s+)?(summary|objective|profile|about(\s+me)?|overview|biography)$",
-        re.IGNORECASE,
+    "summary": _compound_section_pattern(_SUMMARY_CORE),
+    "experience": _compound_section_pattern(_EXPERIENCE_CORE),
+    "education": re.compile(rf"^{_EDUCATION_CORE}$", re.IGNORECASE),
+    "skills": _compound_section_pattern(_SKILLS_CORE, _SKILLS_SECONDARY),
+    "projects": _compound_section_pattern(_PROJECTS_CORE),
+    "certifications": _compound_section_pattern(_CERTIFICATIONS_CORE, _CERTIFICATIONS_SECONDARY),
+    "leadership": _compound_section_pattern(_LEADERSHIP_CORE),
+    "publications": _compound_section_pattern(r"(?:publications?|research\s+papers?|patents?)"),
+}
+
+# Granular extra section patterns so distinct sections (e.g. Extracurriculars after Leadership)
+# are preserved separately in Parsed Content instead of merging into a parent bucket.
+_EXTRA_SECTION_PATTERNS = {
+    "extracurricular": _compound_section_pattern(
+        _EXTRACURRICULAR_CORE,
+        rf"(?:{_EXTRACURRICULAR_CORE}|volunteer(?:\s+experience|\s+work)?|community\s+(?:service|involvement))",
     ),
-    "experience": re.compile(
-        r"^(work\s+|professional\s+|relevant\s+|employment\s+)?(experience|history|background|employment|internships|work)$",
-        re.IGNORECASE,
+    "volunteering": _compound_section_pattern(
+        r"(?:volunteer(?:ing|\s+experience|\s+work)?|community\s+(?:service|involvement))"
     ),
-    "education": re.compile(
-        r"^(education|academic|academics|qualifications?|degrees?|educational\s+background|academic\s+background)$",
-        re.IGNORECASE,
+    "coursework": _compound_section_pattern(r"(?:relevant\s+|key\s+)?(?:coursework|courses)"),
+    "hackathons": _compound_section_pattern(r"(?:hackathons?|coding\s+competitions?|competitions?)"),
+    "profiles": _compound_section_pattern(
+        r"(?:(?:coding|online|developer|social|competitive\s+programming)\s+profiles?|competitive\s+programming)"
     ),
-    "skills": re.compile(
-        r"^(technical\s+|core\s+|key\s+|professional\s+)?(skills|competencies|technologies|tools|stack|tech\s+stack)$",
-        re.IGNORECASE,
-    ),
-    "projects": re.compile(
-        r"^(key\s+|featured\s+|personal\s+|academic\s+|technical\s+)?(projects|portfolio|open\s+source)$",
-        re.IGNORECASE,
-    ),
-    "certifications": re.compile(
-        r"^(certifications?|certificates?|licenses?|awards?|achievements?|honors?)$",
-        re.IGNORECASE,
-    ),
-    "leadership": re.compile(
-        r"^(leadership|extracurricular(\s+activities)?|volunteer(\s+experience)?|positions\s+of\s+responsibility)$",
-        re.IGNORECASE,
-    ),
+    "interests": _compound_section_pattern(r"(?:personal\s+)?(?:interests|hobbies)"),
+    "references": re.compile(r"^references(?:\s+available\s+upon\s+request)?$", re.IGNORECASE),
+    "declaration": re.compile(r"^declaration$", re.IGNORECASE),
+}
+_STANDALONE_EXTRA_PATTERNS = {
+    "languages": _compound_section_pattern(r"(?:spoken\s+|known\s+)?languages"),
 }
 
 
@@ -154,10 +200,56 @@ def extract_text(uploaded_file) -> str:
         raise ValueError(f"Unsupported file type: {uploaded_file.name}. Please upload PDF, DOCX, or TXT.")
 
 
+_BULLET_LINE_RE = re.compile(
+    r"^\s*(?:[•\-\*\u2022\u25cf\u25e6\u25aa\u25ab\u25b8\u25ba\u2192>]+\s+|\d+[\.\)]\s+)"
+)
+
+
+_AWARDS_ONLY_RE = _compound_section_pattern(r"(?:awards?|achievements?|honors?|recognition)")
+
+
+_UNICODE_DASHES_RE = re.compile(r"[\u2010-\u2015\u2212]")
+
+
+def _match_section_name(
+    candidate: str,
+    existing_sections: dict[str, list[str]] | None = None,
+    inline_colon: bool = False,
+) -> str | None:
+    """Return matching section key if candidate text is a valid section heading."""
+    normalized = _UNICODE_DASHES_RE.sub("-", candidate)
+    clean = re.sub(r"^[\W_]+|[\W_]+$", "", normalized).strip()
+    if not (2 <= len(clean) <= 65 and len(clean.split()) <= 7 and not clean.endswith(".")):
+        return None
+
+    for extra_name, extra_pat in _EXTRA_SECTION_PATTERNS.items():
+        if extra_pat.match(clean):
+            return extra_name
+
+    if not inline_colon:
+        for st_name, st_pat in _STANDALONE_EXTRA_PATTERNS.items():
+            if st_pat.match(clean):
+                return st_name
+
+    for section_name, pattern in SECTION_PATTERNS.items():
+        if pattern.match(clean):
+            if (
+                section_name == "certifications"
+                and existing_sections
+                and any(l.strip() for l in existing_sections.get("certifications", []))
+                and _AWARDS_ONLY_RE.match(clean)
+            ):
+                return "achievements"
+            return section_name
+    return None
+
+
 def detect_sections(text: str) -> dict[str, str]:
     """
     Split resume text into sections based on common header keywords.
-    Uses strict header matching to prevent false positives within bullets.
+    Uses strict header matching (supporting compound headings like 'Certifications & Awards',
+    separate extracurricular/coursework/interests/profiles sections, and inline colon headers)
+    while ignoring bullet lines and mid-sentence prose.
     Returns a dict mapping section name -> section text.
     """
     lines = text.splitlines()
@@ -165,25 +257,28 @@ def detect_sections(text: str) -> dict[str, str]:
     current_section = "other"
 
     for line in lines:
-        stripped = line.strip()
+        stripped = re.sub(r"\s+", " ", line.replace("\xa0", " ")).strip()
         if not stripped:
             # Preserve blank lines so section content retains paragraph spacing
             sections.setdefault(current_section, []).append("")
             continue
 
-        # Clean punctuation from potential headers (e.g., "EXPERIENCE:" or "### Skills")
-        clean_header = re.sub(r"^[\W_]+|[\W_]+$", "", stripped).strip()
         matched = False
-
-        # Only evaluate lines that look like headers (short, < 50 chars, no terminal period)
-        if 2 <= len(clean_header) <= 50 and not clean_header.endswith("."):
-            for section_name, pattern in SECTION_PATTERNS.items():
-                if pattern.match(clean_header):
-                    current_section = section_name
-                    if section_name not in sections:
-                        sections[section_name] = []
+        if not _BULLET_LINE_RE.match(line):
+            sec_match = _match_section_name(stripped, existing_sections=sections, inline_colon=False)
+            if sec_match:
+                current_section = sec_match
+                sections.setdefault(sec_match, [])
+                matched = True
+            elif ":" in stripped:
+                prefix, remainder = stripped.split(":", 1)
+                sec_match = _match_section_name(prefix, existing_sections=sections, inline_colon=True)
+                if sec_match:
+                    current_section = sec_match
+                    sections.setdefault(sec_match, [])
+                    if remainder.strip():
+                        sections[sec_match].append(remainder.strip())
                     matched = True
-                    break
 
         if not matched:
             sections.setdefault(current_section, []).append(line)

@@ -15,6 +15,23 @@ nltk.download("punkt_tab", quiet=True)
 
 from nltk.corpus import stopwords
 from utils.constants import ACTION_VERBS, WEAK_VERBS
+from utils.keyword_extractor import (
+    _tech_skills_in_text,
+    compare_keywords,
+    normalize_skill,
+)
+from utils.resume_parser import extract_bullet_points
+
+_SCOPE_WORDS = {
+    "api", "apis", "architecture", "async", "authentication", "backend", "cache",
+    "caching", "ci/cd", "cluster", "concurrent", "concurrency", "dashboard",
+    "database", "databases", "deploy", "deployed", "deployment", "distributed",
+    "endpoint", "endpoints", "engine", "framework", "frontend", "infrastructure",
+    "latency", "microservice", "microservices", "model", "models", "monitoring",
+    "parser", "pipeline", "pipelines", "queries", "query", "queue", "scale",
+    "scalable", "schema", "server", "service", "services", "serving", "system",
+    "systems", "testing", "throughput", "users", "workflow", "workflows",
+}
 
 STOPWORDS = set(stopwords.words("english"))
 
@@ -206,17 +223,179 @@ def _score_formatting(text: str) -> dict:
     return {"score": min(score, 10), "max": 10, "label": "Formatting & Contact Info"}
 
 
+# ─── Deep Evidence & Bullet Diagnostics ──────────────────────────────────────
+
+def verify_skill_evidence(
+    sections: dict[str, str],
+    extracted_skills: list[str] | None = None,
+) -> dict:
+    """
+    Verify which skills listed in the Skills section are backed by real
+    Experience, Projects, or Summary evidence vs. claimed-only.
+    """
+    safe_sections = sections if isinstance(sections, dict) else {}
+    skills_text = "\n".join(
+        str(safe_sections.get(k, "") or "")
+        for k in ("skills", "technical skills")
+    )
+    evidence_text = "\n".join(
+        str(safe_sections.get(k, "") or "")
+        for k in ("experience", "work experience", "professional experience", "projects", "summary", "achievements")
+    )
+
+    skills_listed = set(_tech_skills_in_text(skills_text))
+    evidence_skills = set(_tech_skills_in_text(evidence_text))
+
+    if extracted_skills is not None:
+        target_skills = {normalize_skill(s) for s in extracted_skills if s and normalize_skill(s)}
+    else:
+        target_skills = skills_listed if skills_listed else evidence_skills
+
+    proven_skills = sorted(s for s in target_skills if s in evidence_skills)
+    claimed_only_skills = sorted(s for s in target_skills if s not in evidence_skills)
+    evidence_ratio = round(len(proven_skills) / len(target_skills), 2) if target_skills else 0.0
+
+    return {
+        "proven_skills": proven_skills,
+        "claimed_only_skills": claimed_only_skills,
+        "evidence_ratio": evidence_ratio,
+    }
+
+
+def audit_resume_bullets(
+    bullets: list[str],
+    target_skills: list[str] | None = None,
+) -> list[dict]:
+    """
+    Audit each bullet point across 4 engineering impact criteria:
+    Action Verb (25), Tech Specificity (25), Scope/Method (20), Quantified Metric (30).
+    """
+    if not bullets:
+        return []
+
+    target_set = {normalize_skill(s) for s in (target_skills or []) if s and normalize_skill(s)}
+    audits: list[dict] = []
+
+    for bullet in bullets:
+        clean_b = re.sub(r"^[•\-\*\u2022\u25cf\u25e6\u25aa\u25ab\u2192>\s]+", "", str(bullet or "")).strip()
+        if not clean_b:
+            continue
+
+        words = clean_b.split()
+        first_word = re.split(r"[\s\W]+", clean_b)[0].lower() if clean_b else ""
+        lower_b = clean_b.lower()
+        has_weak_opener = (
+            first_word in WEAK_VERBS
+            or lower_b.startswith(("worked on", "helped with", "assisted with", "responsible for"))
+        )
+        has_action_verb = (first_word in ACTION_VERBS) and not has_weak_opener
+
+        bullet_tech = _tech_skills_in_text(clean_b)
+        matched_skills = sorted(s for s in bullet_tech if not target_set or s in target_set)
+        has_tech = len(bullet_tech) > 0
+
+        has_scope = len(words) >= 8 and (
+            any(w.lower().strip(".,;:()") in _SCOPE_WORDS for w in words) or len(words) >= 12
+        )
+        has_metric = _count_quantifications(clean_b) > 0
+
+        action_pts = 25 if has_action_verb else (0 if has_weak_opener else 10)
+        tech_pts = 25 if has_tech else 0
+        scope_pts = 20 if has_scope else (10 if len(words) >= 6 else 0)
+        metric_pts = 30 if has_metric else 0
+        score = min(max(action_pts + tech_pts + scope_pts + metric_pts, 0), 100)
+
+        if score >= 75:
+            grade = "Strong"
+        elif score >= 45:
+            grade = "Moderate"
+        else:
+            grade = "Weak"
+
+        hints: list[str] = []
+        if has_weak_opener:
+            hints.append(f"Replace weak opener '{first_word or 'phrase'}' with a strong action verb")
+        elif not has_action_verb:
+            hints.append("Start bullet with a strong action verb (e.g., Engineered, Architected)")
+        if not has_metric:
+            hints.append("Add a quantified outcome (%, ms, users, $)")
+        if not has_tech:
+            hints.append("Name the specific technologies, frameworks, or systems used")
+        if not has_scope:
+            hints.append("Clarify architectural scope or method (8+ words)")
+        fix_hint = "; ".join(hints[:2]) if hints else "Strong XYZ impact bullet — ATS ready"
+
+        audits.append({
+            "bullet": bullet,
+            "score": score,
+            "grade": grade,
+            "has_action_verb": has_action_verb,
+            "has_tech": has_tech,
+            "has_scope": has_scope,
+            "has_metric": has_metric,
+            "matched_skills": matched_skills,
+            "fix_hint": fix_hint,
+        })
+
+    return audits
+
+
 # ─── Main Public Function ─────────────────────────────────────────────────────
 
 def score_resume(resume_text: str, jd_text: str | None, detected_sections: dict) -> dict:
     """
     Run all scoring components and return a structured ATS result normalized to 100.
     """
-    section_keys = set(detected_sections.keys())
+    safe_sections = detected_sections if isinstance(detected_sections, dict) else {}
+    section_keys = set(safe_sections.keys())
 
-    kw   = _score_keyword_match(resume_text, jd_text)
-    imp  = _score_impact(resume_text)
-    sec  = _score_sections(section_keys)
+    skill_verification = verify_skill_evidence(safe_sections)
+    bullets = extract_bullet_points(resume_text or "")
+    has_jd = bool(jd_text and jd_text.strip())
+    jd_comp = compare_keywords(resume_text or "", jd_text) if has_jd else None
+    jd_tiers = jd_comp["jd_tiers"] if jd_comp else {
+        "matched_required": [],
+        "missing_required": [],
+        "matched_preferred": [],
+        "missing_preferred": [],
+        "required_match_rate": 0.0,
+        "has_explicit_tiers": False,
+    }
+    bullet_audits = audit_resume_bullets(
+        bullets,
+        target_skills=jd_comp["jd_keywords"] if jd_comp else None,
+    )
+
+    if jd_text and len(jd_text.strip()) > 50:
+        exp_proj = "\n".join(
+            str(safe_sections.get(k, "") or "")
+            for k in ("experience", "work experience", "professional experience", "projects")
+        ).strip()
+        weighted_resume = f"{resume_text}\n{exp_proj}" if exp_proj else resume_text
+        kw = _score_keyword_match(weighted_resume, jd_text)
+        req_total = len(jd_tiers["matched_required"]) + len(jd_tiers["missing_required"])
+        pref_total = len(jd_tiers["matched_preferred"]) + len(jd_tiers["missing_preferred"])
+        if req_total > 0:
+            req_rate = jd_tiers["required_match_rate"]
+            pref_rate = (len(jd_tiers["matched_preferred"]) / pref_total) if pref_total else req_rate
+            tier_score = ((2.0 * req_rate + 1.0 * pref_rate) / 3.0) * 30.0
+            kw["score"] = min(max(round(0.45 * kw["score"] + 0.55 * tier_score), 0), 30)
+    else:
+        kw = _score_keyword_match(resume_text, jd_text)
+
+    imp = _score_impact(resume_text)
+    if bullet_audits:
+        avg_bullet_pct = sum(b["score"] for b in bullet_audits) / len(bullet_audits)
+        bullet_pts = (avg_bullet_pct / 100.0) * 25.0
+        imp["score"] = min(max(round(0.5 * imp["score"] + 0.5 * bullet_pts), 0), 25)
+
+    sec = _score_sections(section_keys)
+    if skill_verification["proven_skills"] or skill_verification["claimed_only_skills"]:
+        section_pts = (sec["score"] / 20.0) * 14.0
+        evidence_pts = skill_verification["evidence_ratio"] * 6.0
+        sec["score"] = min(max(round(section_pts + evidence_pts), 0), 20)
+        sec["label"] = "Sections & Skill Evidence"
+
     leng = _score_length(resume_text)
     fmt  = _score_formatting(resume_text)
 
@@ -242,6 +421,17 @@ def score_resume(resume_text: str, jd_text: str | None, detected_sections: dict)
     if imp["weak_verbs"] > 0:
         weaknesses.append(f"Found {imp['weak_verbs']} passive/weak verbs (helped, assisted, worked on) — replace with direct impact words")
 
+    # Skill verification evidence
+    if skill_verification["claimed_only_skills"]:
+        sample_claimed = ", ".join(skill_verification["claimed_only_skills"][:4])
+        weaknesses.append(
+            f"Skills listed without Experience/Project proof ({len(skill_verification['claimed_only_skills'])}): {sample_claimed}"
+        )
+    elif skill_verification["proven_skills"]:
+        strengths.append(
+            f"All {len(skill_verification['proven_skills'])} listed technical skills are backed by Experience/Project evidence"
+        )
+
     # Sections
     if sec["missing"]:
         weaknesses.append(f"Missing core sections: {', '.join(sec['missing']).title()}")
@@ -259,7 +449,11 @@ def score_resume(resume_text: str, jd_text: str | None, detected_sections: dict)
 
     # Job description alignment
     if jd_text and len(jd_text.strip()) > 50:
-        if kw["score"] >= 20:
+        if jd_tiers["missing_required"]:
+            weaknesses.append(
+                f"Missing {len(jd_tiers['missing_required'])} required JD skill(s): {', '.join(jd_tiers['missing_required'][:4])}"
+            )
+        elif kw["score"] >= 20:
             strengths.append("High keyword alignment with target Job Description")
         else:
             weaknesses.append("Moderate keyword alignment — mirror key tools and technologies mentioned in the JD")
@@ -269,4 +463,7 @@ def score_resume(resume_text: str, jd_text: str | None, detected_sections: dict)
         "breakdown": [kw, imp, sec, leng, fmt],
         "strengths": strengths,
         "weaknesses": weaknesses,
+        "bullet_audits": bullet_audits,
+        "skill_verification": skill_verification,
+        "jd_tiers": jd_tiers,
     }

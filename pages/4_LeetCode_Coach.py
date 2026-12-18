@@ -222,7 +222,8 @@ with col_opt:
             m_total = m_easy + m_med + m_hard
             manual_stats = {
                 "username": "Candidate (Self-Reported)",
-                "ranking": 250000 if m_total >= 50 else 0,
+                "ranking": 0,
+                "is_self_reported": True,
                 "reputation": 0,
                 "total_solved": m_total,
                 "easy_solved": m_easy,
@@ -293,6 +294,25 @@ if st.session_state.get("lc_stats") and st.session_state.get("leetcode_audit"):
     with col_prof:
         u_esc = html.escape(str(stats.get('username', '')))
         u_url_esc = html.escape(f"https://leetcode.com/{stats.get('username', '')}")
+        contest = stats.get("contest") or {}
+        contest_pill = (
+            f"<span class='stat-pill' style='border-color:#6366f1; color:#a5b4fc; font-weight:700;'>Contest Rating: {contest.get('rating', 0):.0f}</span>"
+            if contest.get("rating", 0) > 0
+            else ""
+        )
+        recent_30d = int(stats.get("submissions_last_30d") or 0)
+        recent_pill = (
+            f"<span class='stat-pill'>Last 30d ACs: <b>{recent_30d}</b></span>"
+            if "submissions_last_30d" in stats
+            else ""
+        )
+        lang_pill = (
+            f"<span class='stat-pill'>Lang: {html.escape(str(stats['primary_lang_used']))}</span>"
+            if stats.get("primary_lang_used")
+            else ""
+        )
+        rank_val = int(stats.get('ranking') or 0)
+        rank_label = f"Global Rank: #{rank_val:,}" if rank_val > 0 else "Global Rank: Self-Reported (Unranked)"
         st.markdown(f"""
 <div style="background:#161b22; border:1px solid #30363d; border-radius:14px; padding:1.5rem; margin-bottom:1rem;">
     <div style="font-size:1.5rem; font-weight:800; color:#f8fafc; margin-bottom:0.3rem;">
@@ -300,8 +320,9 @@ if st.session_state.get("lc_stats") and st.session_state.get("leetcode_audit"):
         <a href="{u_url_esc}" target="_blank" style="color:#f59e0b; font-size:1rem; text-decoration:none;">↗</a>
     </div>
     <div style="margin-bottom:0.8rem;">
-        <span class="stat-pill" style="border-color:#f59e0b; color:#f59e0b; font-weight:700;">Global Rank: #{stats.get('ranking', 0):,}</span>
+        <span class="stat-pill" style="border-color:#f59e0b; color:#f59e0b; font-weight:700;">{rank_label}</span>
         <span class="stat-pill">Total Solved: <b>{stats['total_solved']}</b></span>
+        {contest_pill} {recent_pill} {lang_pill}
     </div>
     <div>
         <span class="stat-pill pill-easy">🟢 Easy: {stats['easy_solved']}</span>
@@ -426,6 +447,22 @@ if st.session_state.get("lc_stats") and st.session_state.get("leetcode_audit"):
 </div>
 """, unsafe_allow_html=True)
 
+        sub_cov = audit.get("sub_pattern_coverage") or {}
+        if sub_cov and (stats.get("raw_tag_counts") or any(v.get("solved", 0) > 0 for v in sub_cov.values())):
+            st.markdown("<br>", unsafe_allow_html=True)
+            st.markdown("#### Sub-Pattern Mastery & Blind Spots")
+            sp_badges = []
+            for sp_name, sp_info in sub_cov.items():
+                sp_status = sp_info.get("status", "Blind Spot")
+                sp_solved = int(sp_info.get("solved", 0))
+                border_c = "#22c55e" if sp_status == "Strong" else "#f59e0b" if sp_status == "Developing" else "#ef4444"
+                text_c = "#4ade80" if sp_status == "Strong" else "#fbbf24" if sp_status == "Developing" else "#f87171"
+                sp_badges.append(
+                    f"<span class='stat-pill' style='border-color:{border_c};color:{text_c};'>"
+                    f"{html.escape(sp_name)}: {sp_solved} ({html.escape(sp_status)})</span>"
+                )
+            st.markdown(f"<div style='line-height:2.2;'>{''.join(sp_badges)}</div>", unsafe_allow_html=True)
+
     # ══════════════════════════════════════════════════════════════════════════
     # TAB 3: Targeted Placement Roadmaps
     # ══════════════════════════════════════════════════════════════════════════
@@ -449,14 +486,20 @@ if st.session_state.get("lc_stats") and st.session_state.get("leetcode_audit"):
             p_pillar = html.escape(str(prob.get("pillar") or ""))
             p_diff = html.escape(str(prob.get("difficulty") or ""))
             p_pattern = html.escape(str(prob.get("pattern") or ""))
+            p_sub = html.escape(str(prob.get("sub_pattern") or ""))
+            p_reason = html.escape(str(prob.get("priority_reason") or ""))
+            sub_pill = f"<span class='stat-pill'>{p_sub}</span>" if p_sub else ""
+            reason_html = f"<div style='color:#a5b4fc; font-size:0.8rem; margin-top:0.2rem;'>Priority: {p_reason}</div>" if p_reason else ""
             st.markdown(f"""
 <div class="problem-card">
     <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap;">
         <div>
             <a class="problem-title" href="{p_url}" target="_blank" rel="noopener noreferrer">{p_name} ↗</a>
             <div style="color:#94a3b8; font-size:0.85rem; margin-top:0.3rem;">Pillar: <b>{p_pillar}</b></div>
+            {reason_html}
         </div>
         <div>
+            {sub_pill}
             <span class="stat-pill {diff_pill}">{p_diff}</span>
         </div>
     </div>
@@ -520,21 +563,40 @@ if st.session_state.get("lc_stats") and st.session_state.get("leetcode_audit"):
                     st.metric("Space Complexity", analysis["space_complexity"])
 
                 eng_badge = html.escape(str(analysis.get("ai_engine", "Local Neural Engine")))
+                method_badge = html.escape(str(analysis.get("analysis_method", "")))
                 pattern_str = html.escape(str(analysis.get("detected_pattern", "")))
                 opt_tip = html.escape(str(analysis.get("optimization_tip", "")))
+                method_pill = (
+                    f"<span style='font-size:0.75rem; background:rgba(34,197,94,0.14); border:1px solid rgba(34,197,94,0.35); color:#4ade80; padding:2px 8px; border-radius:12px; font-weight:600;'>{method_badge}</span>"
+                    if method_badge
+                    else ""
+                )
+                anti_items = analysis.get("anti_patterns") or []
+                anti_html = ""
+                if anti_items:
+                    li_html = "".join(f"<li>{html.escape(str(ap))}</li>" for ap in anti_items)
+                    anti_html = (
+                        f"<div style='margin-top:0.75rem; padding:0.65rem 0.85rem; border-radius:8px; "
+                        f"background:rgba(239,68,68,0.1); border:1px solid rgba(239,68,68,0.35); color:#fca5a5; font-size:0.86rem;'>"
+                        f"<b>Detected Anti-Patterns:</b><ul style='margin:0.3rem 0 0 1.1rem;'>{li_html}</ul></div>"
+                    )
                 st.markdown(f"""
 <div class="complexity-card">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.6rem; flex-wrap:wrap; gap:0.5rem;">
         <span style="font-size:1.1rem; font-weight:700; color:#f59e0b;">
             Pattern: {pattern_str}
         </span>
-        <span style="font-size:0.75rem; background:rgba(99,102,241,0.18); border:1px solid rgba(99,102,241,0.4); color:#a5b4fc; padding:2px 8px; border-radius:12px; font-weight:600;">
-            {eng_badge}
-        </span>
+        <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+            {method_pill}
+            <span style="font-size:0.75rem; background:rgba(99,102,241,0.18); border:1px solid rgba(99,102,241,0.4); color:#a5b4fc; padding:2px 8px; border-radius:12px; font-weight:600;">
+                {eng_badge}
+            </span>
+        </div>
     </div>
     <div style="color:#e2e8f0; font-size:0.92rem; line-height:1.6;">
         <b>Optimization Strategy:</b> {opt_tip}
     </div>
+    {anti_html}
 </div>
 """, unsafe_allow_html=True)
 

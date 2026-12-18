@@ -197,12 +197,95 @@ class TestSectionPatterns:
         ("Objective", "summary"),
         ("Leadership", "leadership"),
         ("Extracurricular", "leadership"),
+        ("Certifications & Awards", "certifications"),
+        ("Certifications and Awards", "certifications"),
+        ("Awards & Achievements", "certifications"),
+        ("Licenses & Certifications", "certifications"),
+        ("Technical Skills & Tools", "skills"),
+        ("Work & Internship Experience", "experience"),
+        ("Academic & Personal Projects", "projects"),
+        ("Career Summary", "summary"),
+        ("Leadership & Extracurricular Activities", "leadership"),
     ])
     def test_header_matches_section(self, header, section):
         import re
         clean = re.sub(r"^[\W_]+|[\W_]+$", "", header).strip()
         pattern = SECTION_PATTERNS[section]
         assert pattern.match(clean), f"'{header}' should match section '{section}'"
+
+    def test_certifications_and_awards_not_swallowed_by_projects(self):
+        resume = (
+            "PROJECTS\n"
+            "- Built DevPilot AI using Python and Streamlit.\n\n"
+            "CERTIFICATIONS & AWARDS\n"
+            "- AWS Certified Cloud Practitioner\n"
+            "- Smart India Hackathon Winner\n\n"
+            "SKILLS & TECHNOLOGIES\n"
+            "- Python, Docker, FastAPI\n"
+        )
+        sections = detect_sections(resume)
+        assert "projects" in sections
+        assert "certifications" in sections
+        assert "skills" in sections
+        assert "AWS Certified Cloud Practitioner" in sections["certifications"]
+        assert "AWS Certified Cloud Practitioner" not in sections["projects"]
+        assert "Smart India Hackathon Winner" not in sections["projects"]
+        assert "Python, Docker, FastAPI" in sections["skills"]
+        assert "Python, Docker, FastAPI" not in sections["certifications"]
+
+    def test_bullet_line_with_section_word_is_not_treated_as_header(self):
+        resume = (
+            "EXPERIENCE\n"
+            "- Leadership\n"
+            "- Engineered REST APIs with FastAPI.\n"
+        )
+        sections = detect_sections(resume)
+        assert "leadership" not in sections
+        assert "Engineered REST APIs" in sections["experience"]
+
+    def test_inline_colon_section_header_splits_content_into_new_section(self):
+        resume = (
+            "Projects\n"
+            "- Built DevPilot AI.\n"
+            "Certifications & Awards: AWS Certified Developer, Smart India Hackathon Winner\n"
+        )
+        sections = detect_sections(resume)
+        assert "certifications" in sections
+        assert "AWS Certified Developer" in sections["certifications"]
+        assert "AWS Certified Developer" not in sections["projects"]
+
+    def test_extracurricular_not_merged_into_leadership(self):
+        resume = (
+            "LEADERSHIP\n"
+            "- President of Coding Club, mentored 40 freshmen.\n\n"
+            "EXTRA-CURRICULAR ACTIVITIES\n"
+            "- Captain of university basketball team.\n"
+            "- Organized annual college tech fest.\n"
+        )
+        sections = detect_sections(resume)
+        assert "leadership" in sections
+        assert "extracurricular" in sections
+        assert "President of Coding Club" in sections["leadership"]
+        assert "Captain of university basketball team" in sections["extracurricular"]
+        assert "Captain of university basketball team" not in sections["leadership"]
+
+    @pytest.mark.parametrize("header,expected_key", [
+        ("Extracurricular Activities", "extracurricular"),
+        ("Extra Curricular Activities", "extracurricular"),
+        ("Extra-Curricular Activities", "extracurricular"),
+        ("EXTRA\u2013CURRICULAR ACTIVITIES", "extracurricular"),
+        ("EXTRA - CURRICULAR ACTIVITIES", "extracurricular"),
+        ("Co-Curricular Activities", "extracurricular"),
+        ("Relevant Coursework", "coursework"),
+        ("Hobbies & Interests", "interests"),
+        ("Coding Profiles", "profiles"),
+    ])
+    def test_additional_resume_sections_detected_independently(self, header, expected_key):
+        resume = f"PROJECTS\n- Built API.\n\n{header}\n- Sample entry under {header}.\n"
+        sections = detect_sections(resume)
+        assert expected_key in sections
+        assert f"Sample entry under {header}" in sections[expected_key]
+        assert f"Sample entry under {header}" not in sections["projects"]
 
 
 class TestExtractTextFileLimits:

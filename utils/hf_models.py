@@ -86,12 +86,13 @@ def hf_enhance_bullet(bullet: str) -> str:
     chosen_verb = first_word if first_word in action_verbs else "Spearheaded"
 
     pipe = get_hf_pipeline("text2text-generation", "t5-small")
+    has_original_metric = any(c.isdigit() for c in clean_bullet)
     if pipe:
         try:
-            prompt = f"summarize: Accomplished {clean_bullet} resulting in 30% performance efficiency"
+            prompt = f"rewrite professionally with strong action verb: {clean_bullet}"
             res = pipe(prompt, max_length=120, num_beams=2, early_stopping=True)
             gen = res[0]["generated_text"].strip()
-            for prefix in ["summarize:", "rewrite:", "accomplished"]:
+            for prefix in ["summarize:", "rewrite:", "rewrite professionally:", "accomplished"]:
                 if gen.lower().startswith(prefix):
                     gen = gen[len(prefix):].strip()
             if gen and len(gen) > 15 and not gen.lower().startswith("rewrite"):
@@ -100,8 +101,8 @@ def hf_enhance_bullet(bullet: str) -> str:
                     gen = f"{chosen_verb} {gen[0].lower() + gen[1:]}"
                 else:
                     gen = gen[0].upper() + gen[1:]
-                if not any(c.isdigit() for c in gen):
-                    gen = gen.rstrip(".") + ", achieving 32% measured improvement."
+                if not has_original_metric and not any(c.isdigit() for c in gen):
+                    gen = gen.rstrip(".") + " [add measured impact: %, ms, or scale]"
                 if not gen.endswith("."):
                     gen += "."
                 return gen
@@ -111,14 +112,15 @@ def hf_enhance_bullet(bullet: str) -> str:
     words = clean_bullet.split()
     body = clean_bullet[len(words[0]):].strip() if len(words) > 1 else clean_bullet
     if not body:
-        return f"{chosen_verb} key project deliverables, boosting efficiency by 30%."
+        return f"{chosen_verb} key project deliverables [add scope and measured outcome]."
 
     if body[0].isupper():
         body = body[0].lower() + body[1:]
     body = body.rstrip(".")
 
-    metric_snippet = "improving efficiency by 30%"
-    return f"{chosen_verb} {body}, utilizing scalable design principles and {metric_snippet}."
+    if has_original_metric:
+        return f"{chosen_verb} {body}."
+    return f"{chosen_verb} {body} [add measured impact: %, ms, or scale]."
 
 
 def hf_enhance_bullets_batch(bullets: List[str], max_bullets: int = 15) -> Dict[str, str]:
@@ -142,8 +144,9 @@ def hf_generate_github_critique(
     audit_data: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
-    Generate an offline neural portfolio critique and 30-sec elevator pitch
-    using HuggingFace models combined with structural repo analysis.
+    Generate an offline portfolio critique, 30-sec elevator pitch, and repo-specific
+    resume bullets + interview questions using each repository's real language and
+    deep engineering signals.
     """
     if audit_data is None:
         audit_data = {}
@@ -154,9 +157,31 @@ def hf_generate_github_critique(
 
     lang_bytes = profile_data.get("language_bytes") or {}
     if not lang_bytes and "top_languages" in profile_data:
-        lang_bytes = {l.get("language"): l.get("bytes", 1) for l in profile_data["top_languages"] if isinstance(l, dict) and "language" in l}
+        lang_bytes = {
+            l.get("language"): l.get("bytes", 1)
+            for l in profile_data["top_languages"]
+            if isinstance(l, dict) and "language" in l
+        }
     top_langs = sorted(lang_bytes.keys(), key=lambda x: lang_bytes[x], reverse=True)[:3]
-    lang_str = ", ".join(top_langs) if top_langs else "Python, TypeScript, and modern distributed systems"
+    lang_str = ", ".join(top_langs) if top_langs else "modern software engineering"
+
+    audit_by_name = {
+        a.get("name"): a
+        for a in (audit_data.get("repo_audits") or [])
+        if isinstance(a, dict) and a.get("name")
+    }
+    deep_map = profile_data.get("deep_inspections") or {}
+
+    def _repo_signals(repo_dict: Dict[str, Any]) -> Dict[str, Any]:
+        r_n = repo_dict.get("name", "")
+        if r_n in deep_map and isinstance(deep_map[r_n], dict):
+            return deep_map[r_n]
+        return (audit_by_name.get(r_n) or {}).get("engineering_signals") or {}
+
+    lead_repo = top_repos[0] if top_repos else {}
+    lead_name = lead_repo.get("name") or "my featured project"
+    lead_lang = lead_repo.get("language") or (top_langs[0] if top_langs else "modern tools")
+    lead_sig = _repo_signals(lead_repo) if lead_repo else {}
 
     # Neural elevator pitch generation
     prompt = (
@@ -171,62 +196,111 @@ def hf_generate_github_critique(
             gen = res[0]["generated_text"].strip()
             if gen and len(gen) > 30 and not gen.lower().startswith("summarize"):
                 pitch_text = (
-                    f"Hi, I'm {name}. {gen.capitalize()} Across my open-source work, "
-                    f"I focus on production-ready engineering with rigorous testing and clean architecture."
+                    f"Hi, I'm {name}. {gen.capitalize()} My featured work includes {lead_name} ({lead_lang}), "
+                    f"built with a focus on clean architecture and maintainable delivery."
                 )
         except Exception as e:
             logger.debug("T5 GitHub pitch fallback: %s", e)
 
     if not pitch_text:
+        if lead_sig.get("has_tests") and lead_sig.get("has_ci"):
+            quality_phrase = "with automated tests and CI/CD workflows"
+        elif lead_sig.get("has_tests"):
+            quality_phrase = "backed by automated test coverage"
+        else:
+            quality_phrase = "focusing on modular design and iterative delivery"
         pitch_text = (
             f"Hi, I'm {name}, a software engineer specialized in {lang_str}. "
-            f"Across my GitHub repositories, I emphasize high-throughput backends, clean API abstractions, "
-            f"and reliable data structures. My featured project {top_repos[0]['name'] if top_repos else 'DevPilot'} "
-            f"demonstrates modular system design with automated testing and continuous integration."
+            f"Across {len(top_repos)} original repositories, my featured project {lead_name} "
+            f"uses {lead_lang} {quality_phrase}."
         )
 
-    # Generate neural resume bullets for top repositories
+    # Generate resume bullets for top repositories using each repo's own language & signals
     resume_bullets = []
     for r in top_repos[:3]:
-        r_name = r.get("name", "Project")
-        r_lang = r.get("language", "Python")
-        r_desc = r.get("description") or "distributed software application"
+        r_name = r.get("name") or "Project"
+        r_lang = r.get("language") or "Software Engineering"
+        r_desc = (r.get("description") or "software application").strip().rstrip(".")
         stars = r.get("stargazers_count", 0) or r.get("stars", 0)
+        sig = _repo_signals(r)
 
-        metric = f"garnering {stars} stars" if stars > 2 else "reducing API response latency by ~28%"
-        bullet_raw = f"Engineered {r_name} in {r_lang} for {r_desc}, {metric}"
+        commit_total = int(sig.get("commit_count_total") or sig.get("commit_count_sampled", 0))
+        if stars > 2:
+            metric = f"earning {stars} GitHub stars"
+        elif commit_total >= 10:
+            suffix = "" if sig.get("commit_count_is_exact", True) else "+"
+            metric = f"delivered across {commit_total}{suffix} iterative commits"
+        else:
+            metric = "structured with modular components"
+        bullet_raw = f"Engineered {r_name} in {r_lang} — {r_desc}, {metric}"
         enhanced_bullet = hf_enhance_bullet(bullet_raw)
+
+        if sig.get("deep_inspected") and not sig.get("has_tests"):
+            tip = f"Add unit/integration tests to {r_name} and walk interviewers through its {r_lang} architecture."
+        elif r.get("homepage"):
+            tip = f"Demo the live deployment of {r_name} and explain your {r_lang} design trade-offs."
+        else:
+            tip = f"Emphasize how you structured {r_name} in {r_lang}, key data flows, and failure handling."
 
         resume_bullets.append({
             "repo_name": r_name,
             "language": r_lang,
             "bullet_xyz": enhanced_bullet,
-            "recruiter_tip": f"In interviews, emphasize how you designed the concurrency model, database schema, and error handling for {r_name}.",
+            "recruiter_tip": tip,
         })
 
-    capstone = (
-        "Neural Recommendation: Architect a Production Distributed Pipeline combining a fast microservice backend "
-        "(FastAPI/Go), Redis pub-sub caching, and automated Dockerized CI/CD workflows."
+    any_missing_tests = any(
+        _repo_signals(r).get("deep_inspected") and not _repo_signals(r).get("has_tests")
+        for r in top_repos[:3]
     )
+    if any_missing_tests:
+        capstone = (
+            f"Recommendation: Strengthen {lead_name} with an automated test suite and GitHub Actions CI, "
+            f"or build an end-to-end containerized service combining {lang_str} with automated testing."
+        )
+    else:
+        capstone = (
+            f"Recommendation: Build a production-ready end-to-end system in {lang_str} featuring "
+            f"automated tests, CI/CD, and a live deployed demo."
+        )
+
+    talking_points = [
+        f"Explain the technical rationale behind choosing {lead_lang} for {lead_name} ({(lead_repo.get('description') or 'core architecture').strip().rstrip('.')}).",
+    ]
+    if len(top_repos) > 1:
+        r2 = top_repos[1]
+        r2_name = r2.get("name") or "your second project"
+        r2_lang = r2.get("language") or "your chosen stack"
+        talking_points.append(
+            f"Walk through the architecture and key trade-offs you made while building {r2_name} in {r2_lang}."
+        )
+    else:
+        talking_points.append(
+            f"Detail how you profiled and handled edge cases or performance bottlenecks in {lead_name}."
+        )
+    if lead_sig.get("deep_inspected") and not lead_sig.get("has_tests"):
+        talking_points.append(
+            f"How would you design an automated unit and integration test strategy for {lead_name}?"
+        )
+    else:
+        talking_points.append(
+            f"Discuss your testing, debugging, and deployment workflow for {lead_name}."
+        )
 
     return {
         "is_ai_generated": True,
-        "ai_engine": "Hugging Face Local Neural Engine (T5)",
+        "ai_engine": "Hugging Face Local Neural Engine (T5 + Heuristic)",
         "executive_summary": (
-            f"Local Neural Analysis: Strong engineering profile anchored in {lang_str}. "
-            f"Portfolio exhibits solid commit activity with {len(top_repos)} active repositories. "
-            f"To maximize recruiter callbacks, add live containerized demo links and architectural flowcharts."
+            f"Portfolio analysis anchored in {lang_str} across {len(top_repos)} featured repositories. "
+            f"Select Google Gemini 2.0 Flash above for deep LLM-synthesized critique; offline mode grounds "
+            f"bullets and questions in each repo's detected stack and engineering signals."
         ),
         "elevator_pitch": pitch_text,
         "resume_bullets": resume_bullets,
         "top_repo_bullets": [b["bullet_xyz"] for b in resume_bullets],
         "capstone_recommendation": capstone,
         "capstone_recommendations": [capstone],
-        "interview_talking_points": [
-            f"Explain the technical rationale behind choosing {top_langs[0] if top_langs else 'your primary stack'} for {top_repos[0]['name'] if top_repos else 'your primary repository'}.",
-            "Detail how you benchmarked and eliminated latency or memory bottlenecks.",
-            "Discuss testing strategies: unit test coverage, mock assertions, and integration testing.",
-        ],
+        "interview_talking_points": talking_points,
     }
 
 
@@ -239,78 +313,20 @@ def hf_generate_interview_questions(
     target_tier: str = "Tier-1 (FAANG / Quant / HFT / Top Unicorn)",
     role: str = "Software Engineer",
     num_questions: int = 4,
+    category_focus: str = "Mixed Technical & Behavioral",
 ) -> List[Dict[str, Any]]:
     """
-    Generate interview questions tailored to candidate's background using
-    local neural heuristics and T5 model.
+    Generate role- and focus-aware interview questions tailored to candidate background
+    using the unified taxonomy and resume tech slotting.
     """
-    resume_lower = (resume_text or "").lower()
+    from utils.interview_coach import _generate_questions_offline
 
-    # Detect skills to personalize
-    detected_skills = []
-    skill_candidates = ["python", "java", "golang", "react", "c++", "kubernetes", "docker", "redis", "postgresql", "fastapi", "aws", "kafka"]
-    for s in skill_candidates:
-        if s in resume_lower:
-            detected_skills.append(s.title())
-
-    primary_tech = detected_skills[0] if detected_skills else "Python"
-    secondary_tech = detected_skills[1] if len(detected_skills) > 1 else "PostgreSQL"
-
-    questions = [
-        {
-            "id": 1,
-            "category": "System Architecture (Neural Tailored)",
-            "question": f"In your resume, you highlighted using {primary_tech}. Can you walk through how you would architect a high-throughput API service using {primary_tech} and {secondary_tech}? How would you design the caching layer and handle database connection pooling under 10k QPS?",
-            "context_reason": f"Evaluates production scalability, concurrency, and real-world experience with {primary_tech}.",
-            "key_expectations": [
-                "Connection pool sizing and transaction isolation levels",
-                "Redis cache-aside with TTL and cache stampede protection",
-                "Asynchronous request dispatching and thread safety",
-                "Failure modes and circuit breaker implementation",
-            ],
-            "suggested_framework": "Requirements & Scale → High-Level Design → Deep Dive ({primary_tech}) → Bottlenecks & Trade-offs",
-        },
-        {
-            "id": 2,
-            "category": "Data Structures & Performance",
-            "question": f"Describe a scenario in your projects where you identified an O(N^2) or inefficient routine in {primary_tech}. What profiling tools did you use, and how did you refactor the data structure to achieve O(N) or O(N log N)?",
-            "context_reason": "Assesses algorithmic problem solving and practical computational complexity tuning.",
-            "key_expectations": [
-                "Baseline CPU/memory bottleneck identification",
-                "Selection of appropriate data structures (HashMaps, Tries, Heaps)",
-                "Quantified benchmark before vs. after optimization",
-                "Space vs. time complexity trade-offs",
-            ],
-            "suggested_framework": "Problem Context → Bottleneck Profiling → Algorithmic Refactor → Measurable Result",
-        },
-        {
-            "id": 3,
-            "category": "Behavioral & Engineering Ownership (STAR)",
-            "question": "Tell me about a high-stakes technical disagreement you had with a teammate regarding system design or code structure. How did you validate your approach, and what was the outcome?",
-            "context_reason": "Evaluates technical communication, ego management, and pragmatic decision-making.",
-            "key_expectations": [
-                "Clear Situation, Task, Action, and Result (STAR structure)",
-                "Objective technical evaluation rather than personal conflict",
-                "Prototyping, benchmarking, or telemetry used to resolve the decision",
-                "Reflection on engineering team dynamics and growth",
-            ],
-            "suggested_framework": "Situation → Task → Action Taken (Data-Driven) → Result & Reflection",
-        },
-        {
-            "id": 4,
-            "category": "Distributed Systems & Reliability",
-            "question": "If your primary service starts throwing intermittent 504 Gateway Timeouts during a flash traffic surge, what is your systematic troubleshooting runbook to isolate the root cause?",
-            "context_reason": "Crucial engineering discipline for production on-call and microservice resilience.",
-            "key_expectations": [
-                "Telemetry inspection (Prometheus, Grafana, Distributed Tracing/Jaeger)",
-                "Downstream dependency latency vs. database lock contention",
-                "Load balancer queue depths and thread exhaustion",
-                "Immediate mitigation (rate limiting, load shedding) vs. root-cause patch",
-            ],
-            "suggested_framework": "Triage & Telemetry → Containment / Mitigation → Root Cause Analysis → Post-Mortem Prevention",
-        },
-    ]
-
+    questions = _generate_questions_offline(
+        role=role,
+        category_focus=category_focus,
+        resume_context=resume_text or "",
+        num_questions=num_questions,
+    )
     return questions[:num_questions]
 
 
@@ -322,9 +338,14 @@ def hf_evaluate_interview_answer(
     **kwargs,
 ) -> Dict[str, Any]:
     """
-    Evaluate candidate mock interview response using the local HuggingFace neural engine.
+    Evaluate candidate mock interview response using expectation-matched rubric grading.
     Scored across 4 dimensions: Technical Depth, Structure, Communication, and Tradeoffs/Metrics.
     """
+    from utils.interview_coach import (
+        analyze_communication_delivery,
+        evaluate_against_expectations,
+    )
+
     clean_answer = (candidate_answer or "").strip()
     if not clean_answer or len(clean_answer) < 15:
         return {
@@ -339,106 +360,24 @@ def hf_evaluate_interview_answer(
             },
             "strengths": [],
             "areas_to_improve": ["Provide a detailed technical response covering architecture, decisions, and outcomes."],
-            "ideal_answer": "An ideal response states the concrete problem, walks through technical architecture, and cites measurable impact.",
+            "matched_expectations": [],
+            "missing_expectations": list(question_obj.get("key_expectations", [])),
+            "star_breakdown": {},
+            "ideal_answer": question_obj.get(
+                "ideal_answer",
+                "An ideal response states the concrete problem, walks through technical architecture, and cites measurable impact.",
+            ),
         }
 
     if comm_analysis is None:
-        comm_analysis = {"score": 18, "word_count": len(clean_answer.split())}
+        comm_analysis = analyze_communication_delivery(clean_answer)
 
-    words = clean_answer.split()
-    lower_ans = clean_answer.lower()
-
-    # 1. Technical Depth (0–25)
-    tech_terms = [
-        "latency", "throughput", "concurrency", "async", "cache", "redis", "database",
-        "index", "query", "lock", "thread", "scale", "api", "rest", "graphql", "queue",
-        "kafka", "docker", "kubernetes", "memory", "overhead", "tradeoff", "complexity",
-        "o(n)", "o(1)", "o(n log n)", "algorithm", "architecture", "microservice",
-    ]
-    tech_matches = sum(1 for term in tech_terms if term in lower_ans)
-    tech_score = min(max(round((tech_matches / 4.5) * 25), 6), 25)
-
-    # 2. Structure / STAR (0–25)
-    star_terms = [
-        "situation", "task", "action", "result", "first", "initially", "then",
-        "we decided", "i implemented", "implemented", "architected", "engineered",
-        "designed", "faced", "outcome", "finally", "therefore", "because",
-        "reduced", "decreased", "increased", "improved", "achieved", "scaled",
-    ]
-    star_matches = sum(1 for term in star_terms if term in lower_ans)
-    structure_score = min(max(round((star_matches / 3.5) * 25), 8), 25)
-
-    # 3. Communication (0–25) from acoustic / NLP pacing
-    comm_score = int(comm_analysis.get("score", 18))
-
-    # 4. Tradeoffs & Metrics (0–25)
-    metric_found = bool(re.search(r"(\b\d+[\.,]?\d*\s*(?:%|ms|sec|users|clients|requests|rps|qps|x|k|m)\b|\$\s*\d+)", clean_answer))
-    tradeoff_found = any(w in lower_ans for w in ["tradeoff", "trade-off", "alternative", "drawback", "compromise", "bottleneck"])
-
-    if metric_found and tradeoff_found:
-        tradeoff_score = 24
-    elif metric_found or tradeoff_found:
-        tradeoff_score = 17
-    elif len(words) > 60:
-        tradeoff_score = 12
-    else:
-        tradeoff_score = 7
-
-    overall_score = min(max(tech_score + structure_score + comm_score + tradeoff_score, 0), 100)
-
-    if overall_score >= 82:
-        verdict = "Strong Hire"
-    elif overall_score >= 70:
-        verdict = "Hire"
-    elif overall_score >= 58:
-        verdict = "Leaning Hire"
-    else:
-        verdict = "Leaning No Hire"
-
-    strengths = []
-    areas_to_improve = []
-
-    if tech_score >= 18:
-        strengths.append(f"Strong technical vocabulary: Demonstrated command of core engineering terms ({tech_matches} concepts articulated).")
-    else:
-        areas_to_improve.append("Deepen technical specifics: Name concrete libraries, protocols, and data structures rather than generic solutions.")
-
-    if structure_score >= 18:
-        strengths.append("Structured narrative: Answer followed clear logical sequencing with coherent problem-to-solution framing.")
-    else:
-        areas_to_improve.append("Adopt the STAR method: Explicitly frame Situation, Task, Action, and Measurable Result.")
-
-    if metric_found:
-        strengths.append("Quantified impact: Cited measurable numbers, latency stats, or scale metrics.")
-    else:
-        areas_to_improve.append("Quantify outcomes: State exact percentages, latency reductions, or request volume to prove real-world impact.")
-
-    if not tradeoff_found:
-        areas_to_improve.append("Discuss trade-offs: Senior interviewers look for awareness of downsides, edge cases, and alternative designs.")
-
-    ideal_answer = (
-        f"In addressing this question, an elite candidate begins by establishing the scale and constraints: "
-        f"'In my prior project, we needed to handle high concurrency while keeping p99 latency under 45ms.' "
-        f"They then detail the architectural implementation: 'I structured the service with an asynchronous worker queue, "
-        f"backed by a Redis cache-aside layer with a 5-minute jittered TTL to prevent cache stampedes.' "
-        f"Finally, they quantify the measurable result and trade-off: 'This decreased database write contention by 42% and "
-        f"allowed us to scale to 15,000 QPS, at the trade-off of requiring eventual consistency on read replicas.'"
+    return evaluate_against_expectations(
+        question_obj=question_obj,
+        candidate_answer=clean_answer,
+        comm_analysis=comm_analysis,
+        ai_engine="Hugging Face Local Neural Engine",
     )
-
-    return {
-        "overall_score": overall_score,
-        "verdict": verdict,
-        "ai_engine": "Hugging Face Local Neural Engine",
-        "dimension_scores": {
-            "technical_depth": tech_score,
-            "structure": structure_score,
-            "communication": comm_score,
-            "tradeoffs_metrics": tradeoff_score,
-        },
-        "strengths": strengths[:3],
-        "areas_to_improve": areas_to_improve[:3],
-        "ideal_answer": ideal_answer,
-    }
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -447,9 +386,14 @@ def hf_evaluate_interview_answer(
 
 def hf_analyze_code_complexity(code_snippet: str) -> Dict[str, Any]:
     """
-    Analyze Time & Space complexity of candidate code using local neural & AST heuristics.
-    Predicts Big-O bounds, detects algorithmic design patterns, and generates refactoring advice.
+    Analyze Time & Space complexity of candidate code using Python AST static
+    inspection with a brace-aware cross-language fallback.
     """
+    from utils.leetcode_coach import (
+        analyze_python_ast_complexity,
+        _analyze_non_python_complexity,
+    )
+
     clean_code = (code_snippet or "").strip()
     if not clean_code or len(clean_code) < 10:
         return {
@@ -458,64 +402,19 @@ def hf_analyze_code_complexity(code_snippet: str) -> Dict[str, Any]:
             "detected_pattern": "No code provided",
             "optimization_tip": "Paste code to run local neural asymptotic analysis.",
             "is_optimal": True,
+            "anti_patterns": [],
+            "analysis_method": "Hugging Face Local Neural Engine",
             "ai_engine": "Hugging Face Local Neural Engine",
         }
 
-    lower_code = clean_code.lower()
-    for_count = len(re.findall(r"\bfor\b|\bwhile\b", lower_code))
-    has_sort = bool(re.search(r"\.sort\b|\bsorted\(", lower_code))
-    has_binary_search = bool(re.search(r"\b(low|left)\s*<=\s*(high|right)\b|bisect", lower_code))
-    has_recursion = bool(re.search(r"def\s+(\w+)\(.*\):.*?\1\(", clean_code, re.DOTALL))
-    has_hashmap = bool(re.search(r"dict\(|\{\}|defaultdict|counter|set\(|\[\s*\]", lower_code))
+    ast_res = analyze_python_ast_complexity(clean_code)
+    if ast_res is not None:
+        ast_res["ai_engine"] = "Hugging Face Local Neural Engine (Python AST)"
+        return ast_res
 
-    # Time Complexity derivation
-    if for_count >= 2 and not has_binary_search:
-        time_comp = "O(N^2)"
-        detected_pattern = "Nested Iteration (Brute Force / Matrix Scan)"
-        tip = "Quadratic runtime detected. Replace inner loop with a HashMap/HashSet lookup or Two-Pointer sweep to reduce to O(N)."
-        is_optimal = False
-    elif has_binary_search or ("while" in lower_code and "// 2" in lower_code):
-        time_comp = "O(log N)"
-        detected_pattern = "Binary Search / Divide & Conquer"
-        tip = "Logarithmic time efficiency achieved. Ensure edge conditions (integer overflow on mid calculation and inclusive vs. exclusive boundaries) are verified."
-        is_optimal = True
-    elif "while" in lower_code and ("left" in lower_code or "right" in lower_code):
-        time_comp = "O(N)"
-        detected_pattern = "Two Pointers / Sliding Window"
-        tip = "Optimal linear two-pointer traversal. Efficiently scans elements with O(1) auxiliary space."
-        is_optimal = True
-    elif has_sort and for_count <= 1:
-        time_comp = "O(N log N)"
-        detected_pattern = "Sorting + Linear Traversal"
-        tip = "Standard comparison sort dominates runtime. If elements fall within a known finite range, consider Counting Sort or Bucket Sort for O(N)."
-        is_optimal = True
-    elif has_recursion:
-        time_comp = "O(2^N) / O(Tree Depth)"
-        detected_pattern = "Recursive Branching / Depth-First Traversal"
-        tip = "Recursive expansion detected. Ensure memoization (@functools.lru_cache or DP table) is utilized to avoid redundant overlapping sub-problems."
-        is_optimal = False
-    else:
-        time_comp = "O(N)"
-        detected_pattern = "Single Pass Traversal with Hash Table"
-        tip = "Optimal linear time efficiency. Good balance of space-time trade-off."
-        is_optimal = True
-
-    # Space Complexity derivation
-    if has_hashmap or "dp" in lower_code:
-        space_comp = "O(N)"
-    elif has_recursion:
-        space_comp = "O(H) Call Stack"
-    else:
-        space_comp = "O(1)"
-
-    return {
-        "time_complexity": time_comp,
-        "space_complexity": space_comp,
-        "detected_pattern": detected_pattern,
-        "optimization_tip": tip,
-        "is_optimal": is_optimal,
-        "ai_engine": "Hugging Face Local Neural Engine (CodeT5 Heuristic)",
-    }
+    fallback_res = _analyze_non_python_complexity(clean_code)
+    fallback_res["ai_engine"] = "Hugging Face Local Neural Engine (Cross-Language)"
+    return fallback_res
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -524,70 +423,180 @@ def hf_analyze_code_complexity(code_snippet: str) -> Dict[str, Any]:
 
 def hf_generate_placement_strategy(placement_data: Dict[str, Any]) -> Dict[str, Any]:
     """
-    Generate an executive placement roadmap and gap analysis synthesizing
-    Resume ATS, GitHub Portfolio, Mock Interview, and LeetCode performance.
+    Generate a data-grounded placement roadmap and gap analysis synthesizing
+    tested Resume ATS, GitHub Portfolio, Mock Interview, and LeetCode metrics.
     """
-    composite = placement_data.get("composite_score", 65)
-    pillars = placement_data.get("pillars", {})
+    composite = placement_data.get("composite_score")
+    pillars = placement_data.get("pillars") or {}
     tier = placement_data.get("target_tier", "Tier-1 (FAANG / Quant / HFT / Top Unicorn)")
 
-    resume_score = (pillars.get("resume") or {}).get("score", 60)
-    github_score = (pillars.get("github") or {}).get("score", 60)
-    interview_score = (pillars.get("interview") or {}).get("score", 60)
-    leetcode_score = (pillars.get("leetcode") or {}).get("score", 60)
-
-    # Identify lowest pillar
-    pillar_scores = {
-        "Resume ATS Alignment": resume_score,
-        "GitHub Portfolio Readiness": github_score,
-        "Technical Mock Interview": interview_score,
-        "LeetCode Problem Solving": leetcode_score,
-    }
-    lowest_pillar = min(pillar_scores, key=pillar_scores.get)
-    highest_pillar = max(pillar_scores, key=pillar_scores.get)
-
-    # 4-Week Milestone Sprint
-    sprint_plan = [
-        {
-            "week": "Week 1: Immediate Leverage & Screening Gate",
-            "focus": f"Bridge {lowest_pillar} (currently {pillar_scores[lowest_pillar]}/100)",
-            "action": f"Dedicate 60% of preparation time to resolving core gaps in {lowest_pillar}. "
-                      f"If Resume, optimize keywords and Google XYZ quantification. If LeetCode, drill weak DSA pillars."
-        },
-        {
-            "week": "Week 2: Technical Depth & Portfolio Proof",
-            "focus": "Repository hygiene and containerized demo deployment",
-            "action": "Ensure your primary GitHub repository features an architecture diagram, test suite, and a live cloud demo URL.",
-        },
-        {
-            "week": "Week 3: High-Stress Mock Interview Simulation",
-            "focus": "STAR delivery, pacing (120-160 WPM), and architectural trade-offs",
-            "action": "Conduct 3 timed mock interview sessions covering system design and algorithmic trade-offs. Practice explaining space/time bounds out loud.",
-        },
-        {
-            "week": "Week 4: Funnel Velocity & Referral Acceleration",
-            "focus": "Application volume, employee referrals, and recruiter follow-ups",
-            "action": "Target 10-15 high-conviction companies using engineering alumni referrals. Maintain a 3:1 interview-to-application pipeline ratio.",
-        },
+    pillar_specs = [
+        ("resume", "Resume ATS Alignment", "Run Resume Analyzer with your target JD to measure keyword & XYZ bullet strength."),
+        ("github", "GitHub Portfolio Readiness", "Run GitHub Profile Analyzer to audit README depth, tests, CI, and commit cadence."),
+        ("interview", "Technical Mock Interview", "Complete a Mock Interview loop to benchmark STAR delivery and technical trade-offs."),
+        ("leetcode", "LeetCode Problem Solving", "Run LeetCode Coach to map DP, Graph, and sub-pattern readiness."),
     ]
 
-    # Executive Verdict
-    if composite >= 82:
-        verdict = f"Tier-1 Ready ({composite}/100) — Candidate demonstrates exceptional balanced capability across all 4 engineering dimensions."
-    elif composite >= 70:
-        verdict = f"Tier-2 Competitive ({composite}/100) — Strong product company candidate. Bolstering {lowest_pillar} will elevate candidate into Tier-1 consideration."
+    entries = []
+    for key, label, default_action in pillar_specs:
+        raw = pillars.get(key) or {}
+        has_score = "score" in raw and raw["score"] is not None
+        tested = bool(raw.get("tested", has_score))
+        score_val = int(round(float(raw["score"]))) if has_score else None
+        benchmark = int(raw.get("benchmark", 75)) if raw.get("benchmark") is not None else 75
+        gap = raw.get("gap")
+        if gap is None and score_val is not None:
+            gap = max(0, benchmark - score_val)
+        entries.append({
+            "key": key,
+            "name": label,
+            "score": score_val if score_val is not None else 0,
+            "benchmark": benchmark,
+            "gap": int(gap or 0),
+            "tested": tested,
+            "advice": raw.get("advice") or default_action,
+            "default_action": default_action,
+        })
+
+    tested_entries = [e for e in entries if e["tested"]]
+    untested_entries = [e for e in entries if not e["tested"]]
+
+    pool_for_strongest = tested_entries if tested_entries else entries
+    strongest = max(pool_for_strongest, key=lambda e: e["score"])
+
+    # Prioritize untested or failing pillars accurately
+    gap_pool = [e for e in entries if e["gap"] > 0 or not e["tested"]]
+    if gap_pool:
+        weakest = max(gap_pool, key=lambda e: (e["gap"], 1 if not e["tested"] else 0, -e["score"]))
     else:
-        verdict = f"Foundational Stage ({composite}/100) — Focus on technical fundamentals in {lowest_pillar} before applying to high-bar roles."
+        weakest = min(entries, key=lambda e: (e["score"], -e["gap"]))
+
+    untested_names = ", ".join(e["name"] for e in untested_entries)
+    gaps_sorted = sorted(
+        [e for e in tested_entries if e["gap"] > 0],
+        key=lambda e: (e["gap"], -e["score"]),
+        reverse=True,
+    )
+
+    sprint_plan = []
+    if untested_entries:
+        sprint_plan.append({
+            "week": "Week 1: Authenticate Baseline Diagnostics",
+            "focus": f"Measure untested pillars ({untested_names})",
+            "action": f"Replace baseline estimates with real scores by running: {'; '.join(e['default_action'] for e in untested_entries[:2])}",
+        })
+    elif gaps_sorted:
+        top_g = gaps_sorted[0]
+        sprint_plan.append({
+            "week": "Week 1: Priority Screening Gap",
+            "focus": f"Lift {top_g['name']} ({top_g['score']}/100 vs {top_g['benchmark']} target)",
+            "action": f"Close the {top_g['gap']}-point gap in {top_g['name']}: {top_g['advice']}",
+        })
+    else:
+        sprint_plan.append({
+            "week": "Week 1: Benchmark Validation",
+            "focus": f"Maintain {strongest['name']} ({strongest['score']}/100)",
+            "action": f"All tested pillars meet {tier.split(' ')[0]} targets; tailor materials directly to open roles.",
+        })
+
+    # Week 2
+    if gaps_sorted and len(gaps_sorted) > 1:
+        g2 = gaps_sorted[1]
+        sprint_plan.append({
+            "week": "Week 2: Secondary Bottleneck Remediation",
+            "focus": f"Strengthen {g2['name']} ({g2['score']}/100 vs {g2['benchmark']} target)",
+            "action": f"Target the {g2['gap']}-point shortfall in {g2['name']}: {g2['advice']}",
+        })
+    elif gaps_sorted:
+        top_g = gaps_sorted[0]
+        sprint_plan.append({
+            "week": "Week 2: Deep Execution on Primary Gap",
+            "focus": f"Complete {top_g['name']} milestones (Gap: {top_g['gap']} pts)",
+            "action": f"Execute hands-on fixes for {top_g['name']} ({top_g['advice']}) and re-run the analyzer to verify score lift.",
+        })
+    elif len(untested_entries) > 2:
+        sprint_plan.append({
+            "week": "Week 2: Complete Remaining Diagnostics",
+            "focus": f"Verify {' & '.join(e['name'] for e in untested_entries[2:])}",
+            "action": f"Complete remaining module runs ({'; '.join(e['default_action'] for e in untested_entries[2:])}) before locking your prep schedule.",
+        })
+    else:
+        sprint_plan.append({
+            "week": "Week 2: Portfolio & Resume Calibration",
+            "focus": f"Leverage {strongest['name']} ({strongest['score']}/100)",
+            "action": f"Align your strongest signal ({strongest['name']}) with target job descriptions for {tier.split(' ')[0]} applications.",
+        })
+
+    # Week 3
+    if len(gaps_sorted) > 2:
+        g3 = gaps_sorted[2]
+        sprint_plan.append({
+            "week": "Week 3: Third Pillar Fortification",
+            "focus": f"Raise {g3['name']} ({g3['score']}/100 vs {g3['benchmark']} target)",
+            "action": f"Work through {g3['name']} improvement checklist: {g3['advice']}",
+        })
+    elif gaps_sorted:
+        top_g = gaps_sorted[0]
+        sprint_plan.append({
+            "week": "Week 3: Re-Audit & Stress Verification",
+            "focus": f"Verify {top_g['name']} reaches {top_g['benchmark']}+",
+            "action": f"Re-run {top_g['name']} assessment after implementing fixes; pair with {strongest['name']} showcase prep.",
+        })
+    else:
+        sprint_plan.append({
+            "week": "Week 3: Target-Role Simulation",
+            "focus": f"End-to-end calibration for {tier.split(' ')[0]}",
+            "action": "Run role-specific timed evaluations once all diagnostic pillars are verified.",
+        })
+
+    # Week 4
+    if untested_entries:
+        sprint_plan.append({
+            "week": "Week 4: Full Re-Calibration & Pipeline Launch",
+            "focus": f"Convert real telemetry across all 4 pillars for {tier.split(' ')[0]}",
+            "action": "Recompute your Placement Readiness Index with all 4 live module scores before prioritizing final company applications.",
+        })
+    else:
+        sprint_plan.append({
+            "week": "Week 4: Pipeline Execution & Target Applications",
+            "focus": f"Execute outreach anchored on {strongest['name']} ({strongest['score']}/100)",
+            "action": f"Track applications in the Pipeline Manager targeting {tier.split(' ')[0]} roles where {strongest['name']} differentiates your profile.",
+        })
+
+    if not tested_entries:
+        verdict = "Awaiting Live Diagnostics — Run at least one DevPilot module to compute an authentic readiness assessment."
+    elif untested_entries:
+        verdict = (
+            f"Partial Profile ({composite if composite is not None else strongest['score']}/100 across {len(tested_entries)}/4 tested modules) — "
+            f"{strongest['name']} is currently verified at {strongest['score']}/100; run diagnostics for {untested_names} for complete calibration."
+        )
+    elif composite is not None and composite >= 82 and not gaps_sorted:
+        verdict = f"{tier.split(' ')[0]} Ready ({composite}/100) — All 4 verified pillars meet or exceed target benchmarks."
+    elif composite is not None and composite >= 70:
+        verdict = (
+            f"Competitive Progress ({composite}/100) — Strongest verified signal is {strongest['name']} ({strongest['score']}/100); "
+            f"closing {weakest['name']} ({weakest['score']}/100) unlocks higher conversion."
+        )
+    else:
+        score_disp = composite if composite is not None else strongest["score"]
+        verdict = f"Foundational Build ({score_disp}/100) — Prioritize closing the gap in {weakest['name']} ({weakest['score']}/100) before high-bar loops."
+
+    gap_tag = "Untested Baseline" if not weakest["tested"] else f"{weakest['score']}/100"
+    recruiter_advice = (
+        f"Lead with verified evidence in {strongest['name']} ({strongest['score']}/100). "
+        + (
+            f"First replace untested module baselines ({untested_names}) with live diagnostics, then address {weakest['name']}."
+            if untested_entries
+            else f"Focus concrete improvements on {weakest['name']} ({gap_tag}) to pass screening filters cleanly."
+        )
+    )
 
     return {
         "ai_engine": "Hugging Face Local Neural Engine",
         "is_ai_generated": True,
         "executive_verdict": verdict,
-        "strongest_pillar": f"{highest_pillar} ({pillar_scores[highest_pillar]}/100)",
-        "priority_gap": f"{lowest_pillar} ({pillar_scores[lowest_pillar]}/100)",
+        "strongest_pillar": f"{strongest['name']} ({strongest['score']}/100)",
+        "priority_gap": f"{weakest['name']} ({gap_tag})",
         "sprint_plan": sprint_plan,
-        "recruiter_advice": (
-            f"Strategically highlight your strength in {highest_pillar} on LinkedIn and during recruiter phone screens. "
-            f"Meanwhile, close the vulnerability in {lowest_pillar} to eliminate screening rejections."
-        ),
+        "recruiter_advice": recruiter_advice,
     }

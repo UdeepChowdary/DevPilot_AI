@@ -182,3 +182,150 @@ class TestLeetCodePDFGeneration:
         assert isinstance(pdf_bytes, bytes)
         assert len(pdf_bytes) > 1000
         assert pdf_bytes.startswith(b"%PDF")
+
+
+def test_fetch_leetcode_stats_parses_contest_and_recent_submissions():
+    from unittest.mock import patch, MagicMock
+    from datetime import datetime, timezone
+    from utils.leetcode_coach import fetch_leetcode_stats
+
+    recent_ts = str(int(datetime.now(timezone.utc).timestamp()) - 86400)
+    mock_body = {"data": {
+        "matchedUser": {
+            "username": "algo_dev",
+            "profile": {"ranking": 42000, "reputation": 10},
+            "submitStats": {"acSubmissionNum": [
+                {"difficulty": "All", "count": 120},
+                {"difficulty": "Easy", "count": 40},
+                {"difficulty": "Medium", "count": 65},
+                {"difficulty": "Hard", "count": 15},
+            ]},
+            "tagProblemCounts": {
+                "fundamental": [{"tagName": "Array", "problemsSolved": 50}, {"tagName": "String", "problemsSolved": 40}],
+                "intermediate": [{"tagName": "Dynamic Programming", "problemsSolved": 18}],
+                "advanced": [{"tagName": "Union-Find", "problemsSolved": 0}],
+            },
+        },
+        "userContestRanking": {"rating": 1725.4, "attendedContestsCount": 12, "topPercentage": 9.8},
+        "recentAcSubmissionList": [{"title": "Two Sum", "titleSlug": "two-sum", "timestamp": recent_ts, "lang": "python3"}],
+    }}
+    with patch("utils.leetcode_coach._session.post", return_value=MagicMock(status_code=200, json=lambda: mock_body)):
+        stats = fetch_leetcode_stats("algo_dev")
+    assert stats["contest"]["rating"] == 1725.4
+    assert stats["submissions_last_30d"] == 1
+    assert "Two Sum" in stats["recent_titles"]
+
+
+def test_fetch_leetcode_stats_handles_null_contest_and_recent():
+    from unittest.mock import patch, MagicMock
+    from utils.leetcode_coach import fetch_leetcode_stats
+
+    mock_body = {"data": {
+        "matchedUser": {
+            "username": "quiet_dev", "profile": {"ranking": 0, "reputation": 0},
+            "submitStats": {"acSubmissionNum": [{"difficulty": "All", "count": 10}, {"difficulty": "Easy", "count": 10}, {"difficulty": "Medium", "count": 0}, {"difficulty": "Hard", "count": 0}]},
+            "tagProblemCounts": {"fundamental": [], "intermediate": [], "advanced": []},
+        },
+        "userContestRanking": None,
+        "recentAcSubmissionList": None,
+    }}
+    with patch("utils.leetcode_coach._session.post", return_value=MagicMock(status_code=200, json=lambda: mock_body)):
+        stats = fetch_leetcode_stats("quiet_dev")
+    assert stats["contest"]["rating"] == 0.0
+    assert stats["recent_titles"] == []
+
+
+def test_roadmap_excludes_recently_solved_and_adds_priority_reason():
+    stats = {
+        "total_solved": 50, "easy_solved": 30, "medium_solved": 18, "hard_solved": 2, "ranking": 200000,
+        "pillar_counts": {"Arrays & Hashing": 30, "Dynamic Programming & Recursion": 2},
+        "raw_tag_counts": {"array": 30, "dynamic programming": 2},
+        "recent_titles": ["Two Sum"],
+    }
+    audit = audit_algorithmic_readiness(stats)
+    assert "sub_pattern_coverage" in audit
+    assert "deinflated_pillar_counts" in audit
+    roadmap = generate_practice_roadmap(stats, track="FAANG / Big Tech 75")
+    assert all(p["name"] != "Two Sum" for p in roadmap)
+    assert all("priority_reason" in p for p in roadmap)
+
+
+def test_ast_detects_unmemoized_branching_recursion_exponential():
+    from utils.leetcode_coach import analyze_python_ast_complexity
+
+    code = (
+        "def fib(n):\n"
+        "    if n <= 1:\n"
+        "        return n\n"
+        "    return fib(n - 1) + fib(n - 2)\n"
+    )
+    res = analyze_python_ast_complexity(code)
+    assert res is not None
+    assert "2^N" in res["time_complexity"]
+    assert res["is_optimal"] is False
+
+
+def test_ast_detects_memoized_recursion_and_sort_inside_loop():
+    from utils.leetcode_coach import analyze_python_ast_complexity
+
+    memo_code = (
+        "from functools import lru_cache\n"
+        "@lru_cache(None)\n"
+        "def fib(n):\n"
+        "    if n <= 1: return n\n"
+        "    return fib(n-1) + fib(n-2)\n"
+    )
+    memo_res = analyze_python_ast_complexity(memo_code)
+    assert memo_res is not None
+    assert "2^N" not in memo_res["time_complexity"]
+
+    sort_in_loop = (
+        "def bad(groups):\n"
+        "    for g in groups:\n"
+        "        g.sort()\n"
+    )
+    sort_res = analyze_python_ast_complexity(sort_in_loop)
+    assert sort_res is not None
+    assert "N^2 log N" in sort_res["time_complexity"] or "log" in sort_res["time_complexity"]
+    assert len(sort_res["anti_patterns"]) >= 1
+
+
+def test_non_python_cpp_falls_back_cleanly_without_syntax_error():
+    cpp_code = "vector<int> twoSum(vector<int>& nums, int target) { for(int i=0;i<nums.size();i++){ for(int j=i+1;j<nums.size();j++){} } }"
+    res = analyze_code_complexity(cpp_code, engine="offline")
+    assert res["time_complexity"] == "O(N^2)"
+    assert "anti_patterns" in res
+    assert "analysis_method" in res
+
+
+def test_ast_detects_standard_binary_search_as_log_n():
+    from utils.leetcode_coach import analyze_python_ast_complexity
+
+    code = (
+        "def search(nums, target):\n"
+        "    left, right = 0, len(nums) - 1\n"
+        "    while left <= right:\n"
+        "        mid = (left + right) // 2\n"
+        "        if nums[mid] == target:\n"
+        "            return mid\n"
+        "        elif nums[mid] < target:\n"
+        "            left = mid + 1\n"
+        "        else:\n"
+        "            right = mid - 1\n"
+        "    return -1\n"
+    )
+    res = analyze_python_ast_complexity(code)
+    assert res is not None
+    assert res["time_complexity"] == "O(log N)"
+
+
+def test_manual_leetcode_mode_does_not_fabricate_global_rank():
+    from pathlib import Path
+
+    page_path = Path(__file__).resolve().parent.parent / "pages" / "4_LeetCode_Coach.py"
+    source = page_path.read_text(encoding="utf-8")
+    assert "250000" not in source
+    assert "Self-Reported" in source
+
+
+
