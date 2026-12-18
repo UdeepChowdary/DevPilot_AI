@@ -223,3 +223,49 @@ class TestInterviewPDFGeneration:
         assert isinstance(pdf_bytes, bytes)
         assert len(pdf_bytes) > 1000
         assert pdf_bytes.startswith(b"%PDF")
+
+
+def test_extract_tech_keywords_handles_cpp_csharp_nextjs():
+    res = _extract_tech_keywords_from_context("Built low-latency trading engines in C++, C#, and Next.js.")
+    assert res["tech_lang"] in ("C++", "C#")
+    assert res["tech_framework"] in ("Next.Js", "Next.js")
+
+
+def test_hf_mode_respects_role_focus_and_5_questions():
+    qs = generate_interview_questions(
+        role="Frontend Engineer / UI",
+        category_focus="Behavioral & STAR Leadership Experience",
+        resume_context="React TypeScript Redux",
+        num_questions=5,
+        engine="hf",
+    )
+    assert len(qs) == 5
+    assert all(
+        "behavioral" in q["category"].lower()
+        or "star" in q["category"].lower()
+        or "leadership" in q["category"].lower()
+        or "ownership" in q["category"].lower()
+        or "impact" in q["category"].lower()
+        for q in qs
+    )
+
+
+def test_expectation_matched_grading_fair_to_frontend_and_reports_missing_expectations():
+    qs = generate_interview_questions(
+        role="Frontend Engineer / UI",
+        category_focus="Deep Technical",
+        num_questions=2,
+        engine="offline",
+    )
+    q = qs[0]
+    ans = (
+        "In React we separate server state using TanStack Query from client UI state in Zustand. "
+        "To prevent unnecessary re-renders, we use selective store subscriptions and memoization, "
+        "keeping state co-located in feature modules so bundle size and render latency stay low."
+    )
+    ev = evaluate_candidate_answer(q, ans, role="Frontend Engineer / UI", engine="offline")
+    assert ev["dimension_scores"]["technical_depth"] >= 16
+    assert "matched_expectations" in ev and len(ev["matched_expectations"]) >= 2
+    assert "missing_expectations" in ev
+    assert "ideal_answer" in ev and "redis" not in ev["ideal_answer"].lower()
+

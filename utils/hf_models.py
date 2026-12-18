@@ -239,78 +239,20 @@ def hf_generate_interview_questions(
     target_tier: str = "Tier-1 (FAANG / Quant / HFT / Top Unicorn)",
     role: str = "Software Engineer",
     num_questions: int = 4,
+    category_focus: str = "Mixed Technical & Behavioral",
 ) -> List[Dict[str, Any]]:
     """
-    Generate interview questions tailored to candidate's background using
-    local neural heuristics and T5 model.
+    Generate role- and focus-aware interview questions tailored to candidate background
+    using the unified taxonomy and resume tech slotting.
     """
-    resume_lower = (resume_text or "").lower()
+    from utils.interview_coach import _generate_questions_offline
 
-    # Detect skills to personalize
-    detected_skills = []
-    skill_candidates = ["python", "java", "golang", "react", "c++", "kubernetes", "docker", "redis", "postgresql", "fastapi", "aws", "kafka"]
-    for s in skill_candidates:
-        if s in resume_lower:
-            detected_skills.append(s.title())
-
-    primary_tech = detected_skills[0] if detected_skills else "Python"
-    secondary_tech = detected_skills[1] if len(detected_skills) > 1 else "PostgreSQL"
-
-    questions = [
-        {
-            "id": 1,
-            "category": "System Architecture (Neural Tailored)",
-            "question": f"In your resume, you highlighted using {primary_tech}. Can you walk through how you would architect a high-throughput API service using {primary_tech} and {secondary_tech}? How would you design the caching layer and handle database connection pooling under 10k QPS?",
-            "context_reason": f"Evaluates production scalability, concurrency, and real-world experience with {primary_tech}.",
-            "key_expectations": [
-                "Connection pool sizing and transaction isolation levels",
-                "Redis cache-aside with TTL and cache stampede protection",
-                "Asynchronous request dispatching and thread safety",
-                "Failure modes and circuit breaker implementation",
-            ],
-            "suggested_framework": "Requirements & Scale → High-Level Design → Deep Dive ({primary_tech}) → Bottlenecks & Trade-offs",
-        },
-        {
-            "id": 2,
-            "category": "Data Structures & Performance",
-            "question": f"Describe a scenario in your projects where you identified an O(N^2) or inefficient routine in {primary_tech}. What profiling tools did you use, and how did you refactor the data structure to achieve O(N) or O(N log N)?",
-            "context_reason": "Assesses algorithmic problem solving and practical computational complexity tuning.",
-            "key_expectations": [
-                "Baseline CPU/memory bottleneck identification",
-                "Selection of appropriate data structures (HashMaps, Tries, Heaps)",
-                "Quantified benchmark before vs. after optimization",
-                "Space vs. time complexity trade-offs",
-            ],
-            "suggested_framework": "Problem Context → Bottleneck Profiling → Algorithmic Refactor → Measurable Result",
-        },
-        {
-            "id": 3,
-            "category": "Behavioral & Engineering Ownership (STAR)",
-            "question": "Tell me about a high-stakes technical disagreement you had with a teammate regarding system design or code structure. How did you validate your approach, and what was the outcome?",
-            "context_reason": "Evaluates technical communication, ego management, and pragmatic decision-making.",
-            "key_expectations": [
-                "Clear Situation, Task, Action, and Result (STAR structure)",
-                "Objective technical evaluation rather than personal conflict",
-                "Prototyping, benchmarking, or telemetry used to resolve the decision",
-                "Reflection on engineering team dynamics and growth",
-            ],
-            "suggested_framework": "Situation → Task → Action Taken (Data-Driven) → Result & Reflection",
-        },
-        {
-            "id": 4,
-            "category": "Distributed Systems & Reliability",
-            "question": "If your primary service starts throwing intermittent 504 Gateway Timeouts during a flash traffic surge, what is your systematic troubleshooting runbook to isolate the root cause?",
-            "context_reason": "Crucial engineering discipline for production on-call and microservice resilience.",
-            "key_expectations": [
-                "Telemetry inspection (Prometheus, Grafana, Distributed Tracing/Jaeger)",
-                "Downstream dependency latency vs. database lock contention",
-                "Load balancer queue depths and thread exhaustion",
-                "Immediate mitigation (rate limiting, load shedding) vs. root-cause patch",
-            ],
-            "suggested_framework": "Triage & Telemetry → Containment / Mitigation → Root Cause Analysis → Post-Mortem Prevention",
-        },
-    ]
-
+    questions = _generate_questions_offline(
+        role=role,
+        category_focus=category_focus,
+        resume_context=resume_text or "",
+        num_questions=num_questions,
+    )
     return questions[:num_questions]
 
 
@@ -322,9 +264,14 @@ def hf_evaluate_interview_answer(
     **kwargs,
 ) -> Dict[str, Any]:
     """
-    Evaluate candidate mock interview response using the local HuggingFace neural engine.
+    Evaluate candidate mock interview response using expectation-matched rubric grading.
     Scored across 4 dimensions: Technical Depth, Structure, Communication, and Tradeoffs/Metrics.
     """
+    from utils.interview_coach import (
+        analyze_communication_delivery,
+        evaluate_against_expectations,
+    )
+
     clean_answer = (candidate_answer or "").strip()
     if not clean_answer or len(clean_answer) < 15:
         return {
@@ -339,106 +286,24 @@ def hf_evaluate_interview_answer(
             },
             "strengths": [],
             "areas_to_improve": ["Provide a detailed technical response covering architecture, decisions, and outcomes."],
-            "ideal_answer": "An ideal response states the concrete problem, walks through technical architecture, and cites measurable impact.",
+            "matched_expectations": [],
+            "missing_expectations": list(question_obj.get("key_expectations", [])),
+            "star_breakdown": {},
+            "ideal_answer": question_obj.get(
+                "ideal_answer",
+                "An ideal response states the concrete problem, walks through technical architecture, and cites measurable impact.",
+            ),
         }
 
     if comm_analysis is None:
-        comm_analysis = {"score": 18, "word_count": len(clean_answer.split())}
+        comm_analysis = analyze_communication_delivery(clean_answer)
 
-    words = clean_answer.split()
-    lower_ans = clean_answer.lower()
-
-    # 1. Technical Depth (0–25)
-    tech_terms = [
-        "latency", "throughput", "concurrency", "async", "cache", "redis", "database",
-        "index", "query", "lock", "thread", "scale", "api", "rest", "graphql", "queue",
-        "kafka", "docker", "kubernetes", "memory", "overhead", "tradeoff", "complexity",
-        "o(n)", "o(1)", "o(n log n)", "algorithm", "architecture", "microservice",
-    ]
-    tech_matches = sum(1 for term in tech_terms if term in lower_ans)
-    tech_score = min(max(round((tech_matches / 4.5) * 25), 6), 25)
-
-    # 2. Structure / STAR (0–25)
-    star_terms = [
-        "situation", "task", "action", "result", "first", "initially", "then",
-        "we decided", "i implemented", "implemented", "architected", "engineered",
-        "designed", "faced", "outcome", "finally", "therefore", "because",
-        "reduced", "decreased", "increased", "improved", "achieved", "scaled",
-    ]
-    star_matches = sum(1 for term in star_terms if term in lower_ans)
-    structure_score = min(max(round((star_matches / 3.5) * 25), 8), 25)
-
-    # 3. Communication (0–25) from acoustic / NLP pacing
-    comm_score = int(comm_analysis.get("score", 18))
-
-    # 4. Tradeoffs & Metrics (0–25)
-    metric_found = bool(re.search(r"(\b\d+[\.,]?\d*\s*(?:%|ms|sec|users|clients|requests|rps|qps|x|k|m)\b|\$\s*\d+)", clean_answer))
-    tradeoff_found = any(w in lower_ans for w in ["tradeoff", "trade-off", "alternative", "drawback", "compromise", "bottleneck"])
-
-    if metric_found and tradeoff_found:
-        tradeoff_score = 24
-    elif metric_found or tradeoff_found:
-        tradeoff_score = 17
-    elif len(words) > 60:
-        tradeoff_score = 12
-    else:
-        tradeoff_score = 7
-
-    overall_score = min(max(tech_score + structure_score + comm_score + tradeoff_score, 0), 100)
-
-    if overall_score >= 82:
-        verdict = "Strong Hire"
-    elif overall_score >= 70:
-        verdict = "Hire"
-    elif overall_score >= 58:
-        verdict = "Leaning Hire"
-    else:
-        verdict = "Leaning No Hire"
-
-    strengths = []
-    areas_to_improve = []
-
-    if tech_score >= 18:
-        strengths.append(f"Strong technical vocabulary: Demonstrated command of core engineering terms ({tech_matches} concepts articulated).")
-    else:
-        areas_to_improve.append("Deepen technical specifics: Name concrete libraries, protocols, and data structures rather than generic solutions.")
-
-    if structure_score >= 18:
-        strengths.append("Structured narrative: Answer followed clear logical sequencing with coherent problem-to-solution framing.")
-    else:
-        areas_to_improve.append("Adopt the STAR method: Explicitly frame Situation, Task, Action, and Measurable Result.")
-
-    if metric_found:
-        strengths.append("Quantified impact: Cited measurable numbers, latency stats, or scale metrics.")
-    else:
-        areas_to_improve.append("Quantify outcomes: State exact percentages, latency reductions, or request volume to prove real-world impact.")
-
-    if not tradeoff_found:
-        areas_to_improve.append("Discuss trade-offs: Senior interviewers look for awareness of downsides, edge cases, and alternative designs.")
-
-    ideal_answer = (
-        f"In addressing this question, an elite candidate begins by establishing the scale and constraints: "
-        f"'In my prior project, we needed to handle high concurrency while keeping p99 latency under 45ms.' "
-        f"They then detail the architectural implementation: 'I structured the service with an asynchronous worker queue, "
-        f"backed by a Redis cache-aside layer with a 5-minute jittered TTL to prevent cache stampedes.' "
-        f"Finally, they quantify the measurable result and trade-off: 'This decreased database write contention by 42% and "
-        f"allowed us to scale to 15,000 QPS, at the trade-off of requiring eventual consistency on read replicas.'"
+    return evaluate_against_expectations(
+        question_obj=question_obj,
+        candidate_answer=clean_answer,
+        comm_analysis=comm_analysis,
+        ai_engine="Hugging Face Local Neural Engine",
     )
-
-    return {
-        "overall_score": overall_score,
-        "verdict": verdict,
-        "ai_engine": "Hugging Face Local Neural Engine",
-        "dimension_scores": {
-            "technical_depth": tech_score,
-            "structure": structure_score,
-            "communication": comm_score,
-            "tradeoffs_metrics": tradeoff_score,
-        },
-        "strengths": strengths[:3],
-        "areas_to_improve": areas_to_improve[:3],
-        "ideal_answer": ideal_answer,
-    }
 
 
 # ─────────────────────────────────────────────────────────────────────────────
