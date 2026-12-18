@@ -482,6 +482,53 @@ def test_rule_based_critique_no_fabricated_metrics_and_uses_repo_signals():
     assert any("algoVizZZ" in tp and "JavaScript" in tp for tp in critique["interview_talking_points"])
 
 
+def test_inspect_repo_engineering_fetches_up_to_100_and_exact_total_via_link_header():
+    from unittest.mock import patch, MagicMock
+    from utils.github_fetcher import inspect_repo_engineering
+
+    # Case 1: 33 commits on main -> fetched in single per_page=100 call without 30 cap
+    commits_33 = [
+        {"commit": {"message": f"feat: change {i}", "author": {"date": f"2026-12-{(i % 28) + 1:02d}T10:00:00Z"}}}
+        for i in range(33)
+    ]
+    tree_resp = MagicMock(status_code=200, json=lambda: {"truncated": False, "tree": []})
+    readme_resp = MagicMock(status_code=404)
+    commits_resp_33 = MagicMock(status_code=200, headers={}, json=lambda: commits_33)
+
+    with patch("utils.github_fetcher._session.get", side_effect=[tree_resp, readme_resp, commits_resp_33]) as mock_get:
+        res_33 = inspect_repo_engineering("octocat", "demo-33", default_branch="main")
+
+    commit_call_kwargs = mock_get.call_args_list[2].kwargs
+    assert commit_call_kwargs["params"]["per_page"] >= 100
+    assert commit_call_kwargs["params"]["sha"] == "main"
+    assert res_33["commit_count_sampled"] == 33
+    assert res_33["commit_count_total"] == 33
+    assert res_33["commit_count_is_exact"] is True
+
+    # Case 2: >100 commits on main -> Link rel="last" triggers per_page=1 exact count lookup (142 commits)
+    commits_100 = [
+        {"commit": {"message": f"feat: item {i}", "author": {"date": "2026-12-01T10:00:00Z"}}}
+        for i in range(100)
+    ]
+    commits_resp_100 = MagicMock(
+        status_code=200,
+        headers={"Link": '<https://api.github.com/repos/o/r/commits?sha=main&per_page=100&page=2>; rel="last"'},
+        json=lambda: commits_100,
+    )
+    count_resp_142 = MagicMock(
+        status_code=200,
+        headers={"Link": '<https://api.github.com/repos/o/r/commits?sha=main&per_page=1&page=142>; rel="last"'},
+        json=lambda: [commits_100[0]],
+    )
+    with patch("utils.github_fetcher._session.get", side_effect=[tree_resp, readme_resp, commits_resp_100, count_resp_142]):
+        res_142 = inspect_repo_engineering("octocat", "demo-142", default_branch="main")
+
+    assert res_142["commit_count_sampled"] == 100
+    assert res_142["commit_count_total"] == 142
+    assert res_142["commit_count_is_exact"] is True
+
+
+
 
 
 

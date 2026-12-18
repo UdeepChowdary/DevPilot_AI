@@ -572,9 +572,11 @@ if "gh_data" in st.session_state and "gh_audit" in st.session_state:
                     rm_score = int(sig.get("readme_score", 0))
                     rm_cls = "badge-pass" if rm_score >= 50 else "badge-fail"
                     rm_b = f'<span class="{rm_cls}">README: {rm_score}/100</span>'
-                    c_cnt = int(sig.get("commit_count_sampled", 0))
+                    c_cnt = int(sig.get("commit_count_total") or sig.get("commit_count_sampled", 0))
+                    c_exact = sig.get("commit_count_is_exact", True)
                     c_span = int(sig.get("active_days_span", 0))
-                    cad_b = f'<span class="stat-pill">Commits: {c_cnt} ({c_span}d span)</span>'
+                    c_disp = f"{c_cnt}" if c_exact else f"{c_cnt}+"
+                    cad_b = f'<span class="stat-pill">Commits: {c_disp} ({c_span}d span)</span>'
                     dump_b = ' <span class="badge-fail">⚠ Single-Commit Dump</span>' if sig.get("is_single_commit_dump") else ""
                     eng_row_html = (
                         f'<div style="margin-top: 0.45rem;">'

@@ -224,10 +224,12 @@ def hf_generate_github_critique(
         stars = r.get("stargazers_count", 0) or r.get("stars", 0)
         sig = _repo_signals(r)
 
+        commit_total = int(sig.get("commit_count_total") or sig.get("commit_count_sampled", 0))
         if stars > 2:
             metric = f"earning {stars} GitHub stars"
-        elif sig.get("commit_count_sampled", 0) >= 10:
-            metric = f"delivered across {sig['commit_count_sampled']}+ iterative commits"
+        elif commit_total >= 10:
+            suffix = "" if sig.get("commit_count_is_exact", True) else "+"
+            metric = f"delivered across {commit_total}{suffix} iterative commits"
         else:
             metric = "structured with modular components"
         bullet_raw = f"Engineered {r_name} in {r_lang} — {r_desc}, {metric}"

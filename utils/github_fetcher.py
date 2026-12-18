@@ -353,7 +353,7 @@ def inspect_repo_engineering(
     Perform a budgeted deep engineering inspection of a single repository:
     1) Recursive file tree (with /contents fallback if truncated or non-200)
     2) README structural depth (up to 6000 chars)
-    3) Recent 30 commits (cadence span, unique days, meaningful commit hygiene)
+    3) Commit history & cadence (up to 100 recent commits + exact total via Link header)
     """
     result: Dict[str, Any] = {
         "deep_inspected": False,
@@ -367,6 +367,8 @@ def inspect_repo_engineering(
         "readme_score": 0,
         "readme_sections": [],
         "commit_count_sampled": 0,
+        "commit_count_total": 0,
+        "commit_count_is_exact": True,
         "active_days_span": 0,
         "unique_commit_days": 0,
         "meaningful_commit_ratio": 0.0,
@@ -435,11 +437,24 @@ def inspect_repo_engineering(
         result["readme_score"] = readme_audit["readme_score"]
         result["readme_sections"] = readme_audit["sections"]
 
+    def _parse_last_page(resp: Any) -> Optional[int]:
+        headers_obj = getattr(resp, "headers", None)
+        link_hdr = headers_obj.get("Link", "") if hasattr(headers_obj, "get") else ""
+        if not isinstance(link_hdr, str) or not link_hdr:
+            return None
+        match = re.search(r'[?&]page=(\d+)[^>]*>;\s*rel="last"', link_hdr)
+        return int(match.group(1)) if match else None
+
     # 3. Commit History & Cadence
     commits_ok = False
     commits_url = f"{GITHUB_API_BASE}/repos/{clean_owner}/{clean_repo}/commits"
     try:
-        commits_resp = _session.get(commits_url, headers=headers, params={"per_page": 30}, timeout=10)
+        commits_resp = _session.get(
+            commits_url,
+            headers=headers,
+            params={"sha": branch, "per_page": 100},
+            timeout=10,
+        )
         if commits_resp.status_code == 403:
             result["rate_limited"] = True
         elif commits_resp.status_code == 200:
@@ -468,6 +483,30 @@ def inspect_repo_engineering(
                             pass
 
                 result["commit_count_sampled"] = len(commits_data)
+                total_commits = len(commits_data)
+                is_exact_total = True
+
+                last_page_100 = _parse_last_page(commits_resp)
+                if last_page_100 is not None and last_page_100 > 1:
+                    is_exact_total = False
+                    total_commits = max(len(commits_data), (last_page_100 - 1) * 100)
+                    try:
+                        count_resp = _session.get(
+                            commits_url,
+                            headers=headers,
+                            params={"sha": branch, "per_page": 1},
+                            timeout=8,
+                        )
+                        if count_resp.status_code == 200:
+                            exact_page = _parse_last_page(count_resp)
+                            if exact_page is not None:
+                                total_commits = exact_page
+                                is_exact_total = True
+                    except requests.RequestException:
+                        pass
+
+                result["commit_count_total"] = total_commits
+                result["commit_count_is_exact"] = is_exact_total
                 result["sample_commit_messages"] = messages[:5]
                 if messages:
                     result["meaningful_commit_ratio"] = round(meaningful_count / len(messages), 2)
@@ -477,7 +516,7 @@ def inspect_repo_engineering(
                     if len(dates) >= 2:
                         result["active_days_span"] = (max(dates).date() - min(dates).date()).days
                 result["is_single_commit_dump"] = (
-                    len(commits_data) <= 2 and result["source_file_count"] >= 5
+                    total_commits <= 2 and result["source_file_count"] >= 5
                 )
     except requests.RequestException as e:
         logger.warning("Commits fetch failed for %s/%s: %s", clean_owner, clean_repo, e)
