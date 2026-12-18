@@ -48,3 +48,7 @@ htmlcov/
 # Generated local export reports
 DevPilot_*.pdf
 DevPilot_*.md
+
+# Isolated worktrees & SDD scratch
+.worktrees/
+.superpowers/
