@@ -20,6 +20,8 @@ import { MotionSection } from "@/components/motion/MotionSection";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { EngineCapabilityBanner } from "@/components/ui/EngineCapabilityBanner";
+import { DEMO_INTERVIEW_SESSION } from "@/lib/demoData";
 import { RadialGauge } from "@/components/charts/RadialGauge";
 import { AudioWaveform } from "@/components/modules/interview/AudioWaveform";
 import { cn } from "@/lib/cn";
@@ -413,6 +415,26 @@ export default function MockInterviewPage() {
         )}
       </div>
 
+      {/* Engine Capability & Demo Mode Bar */}
+      <EngineCapabilityBanner
+        offlineLabel="text answers & expectation-matched rubric grading"
+        geminiUpgradeLabel="spoken audio transcription & richer feedback"
+        geminiRequired
+        isDemoActive={Boolean((savedInterview?.session as (InterviewSession & { _isDemo?: boolean }) | undefined)?._isDemo && phase === "summary")}
+        onLoadDemo={() => {
+          setError(null);
+          setSession(DEMO_INTERVIEW_SESSION);
+          setModuleData("interview", { session: DEMO_INTERVIEW_SESSION });
+          setPhase("summary");
+        }}
+        onExitDemo={() => {
+          setSession(null);
+          setModuleData("interview", null);
+          setPhase("setup");
+        }}
+        demoLabel="View Demo Scorecard"
+      />
+
       {error && (
         <div className="flex items-center gap-2 rounded-control border border-status-critical/30 bg-status-critical-bg px-3 py-2 text-xs text-status-critical">
           <AlertCircle className="h-4 w-4 shrink-0" />
@@ -493,7 +515,7 @@ export default function MockInterviewPage() {
                   max={5}
                   value={numQ}
                   onChange={(e) => setNumQ(Number(e.target.value))}
-                  className="mt-1 accent-[#42D6A4]"
+                  className="mt-1 accent-[#E06D53]"
                 />
               </div>
               <div className="flex items-center gap-1 rounded-control border border-line bg-inset p-1">

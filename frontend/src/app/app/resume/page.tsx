@@ -19,6 +19,9 @@ import { Button } from "@/components/ui/Button";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { TabsBar } from "@/components/ui/TabsBar";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { ModuleLoadingSkeleton } from "@/components/ui/Skeleton";
+import { EngineCapabilityBanner } from "@/components/ui/EngineCapabilityBanner";
+import { DEMO_RESUME_PAYLOAD } from "@/lib/demoData";
 import { RadialGauge } from "@/components/charts/RadialGauge";
 import {
   BulletDiffPane,
@@ -159,12 +162,13 @@ export default function ResumeAnalyzerPage() {
     }
   };
 
-  const detectedSectionEntries = result
-    ? Object.entries(result.sections).filter(([, txt]) => txt && txt.trim().length > 0)
+  const detectedSectionEntries = result?.sections
+    ? Object.entries(result.sections).filter(([, txt]) => typeof txt === "string" && txt.trim().length > 0)
     : [];
   const keySectionCount = detectedSectionEntries.filter(([name]) => name !== "other").length;
-  const skillVerif = result?.ats.skill_verification;
-  const jdTiers = result?.keywords.jd_tiers || result?.ats.jd_tiers;
+  const skillVerif = result?.ats?.skill_verification;
+  const jdTiers = result?.keywords?.jd_tiers || result?.ats?.jd_tiers;
+  const hasCompleteResumeResult = Boolean(result?.ats && result?.keywords);
 
   return (
     <MotionSection className="space-y-6">
@@ -194,6 +198,21 @@ export default function ResumeAnalyzerPage() {
           </Button>
         )}
       </div>
+
+      {/* Engine Capability & Demo Mode Bar */}
+      <EngineCapabilityBanner
+        offlineLabel="ATS scoring, section parser, skill proof & rule-based diffs"
+        geminiUpgradeLabel="LLM bullet rewrites & tailored wording"
+        isDemoActive={Boolean((result as (ResumeApiResult & { _isDemo?: boolean }) | null)?._isDemo)}
+        onLoadDemo={() => {
+          setError(null);
+          setModuleData("resume", DEMO_RESUME_PAYLOAD);
+        }}
+        onExitDemo={() => {
+          setModuleData("resume", null);
+          setSelectedFile(null);
+        }}
+      />
 
       {/* Control Strip */}
       <Panel shimmer={loading} className="p-5">
@@ -272,7 +291,7 @@ export default function ResumeAnalyzerPage() {
               value={jdText}
               onChange={(e) => setJdText(e.target.value)}
               placeholder="Paste the target job description to unlock JD alignment scoring, alias normalization, and required vs. preferred skill gaps..."
-              className="h-[112px] w-full resize-none rounded-control border border-line bg-inset px-3 py-2.5 text-xs leading-relaxed text-ink-primary outline-none focus:border-cobalt"
+              className="min-h-[112px] w-full resize-y rounded-control border border-line bg-inset px-3 py-2.5 text-xs leading-relaxed text-ink-primary outline-none focus:border-sage"
             />
             <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-1 rounded-control border border-line bg-inset p-1">
@@ -320,8 +339,10 @@ export default function ResumeAnalyzerPage() {
         )}
       </Panel>
 
-      {/* Results or Empty State */}
-      {!result ? (
+      {/* Results, Loading Skeleton, or Empty State */}
+      {loading ? (
+        <ModuleLoadingSkeleton label="Scanning resume sections and evidence..." variant="split" />
+      ) : !result || !hasCompleteResumeResult ? (
         <EmptyState
           title="No resume telemetry yet"
           description="Upload a PDF, DOCX, or TXT resume above to inspect ATS score dimensions, verified skill evidence, bullet impact diffs, and raw section mapping."
@@ -571,44 +592,68 @@ export default function ResumeAnalyzerPage() {
               />
             )}
 
-            {activeTab === "sections" && (
-              <div className="space-y-2">
-                {detectedSectionEntries.map(([name, text]) => {
-                  const wc = text.trim().split(/\s+/).filter(Boolean).length;
-                  const isOpen = Boolean(openSections[name]);
-                  return (
-                    <Panel key={name}>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setOpenSections((prev) => ({ ...prev, [name]: !prev[name] }))
-                        }
-                        className="flex w-full items-center justify-between px-4 py-3 text-left transition-colors hover:bg-elevated"
-                      >
-                        <div className="flex items-center gap-2.5">
-                          {isOpen ? (
-                            <ChevronDown className="h-4 w-4 text-ink-subtle" />
-                          ) : (
-                            <ChevronRight className="h-4 w-4 text-ink-subtle" />
+            {activeTab === "sections" && (() => {
+              const selectedEntry =
+                detectedSectionEntries.find(([name]) => openSections[name]) ||
+                detectedSectionEntries[0];
+              return (
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+                  {/* Left: Document Outline */}
+                  <div className="space-y-1.5 lg:col-span-4">
+                    <div className="px-1 pb-1 font-mono text-[10px] uppercase tracking-[0.08em] text-ink-subtle">
+                      Document Structure ({detectedSectionEntries.length} sections)
+                    </div>
+                    {detectedSectionEntries.map(([name, text]) => {
+                      const wc = text.trim().split(/\s+/).filter(Boolean).length;
+                      const isActive = selectedEntry?.[0] === name;
+                      return (
+                        <button
+                          key={name}
+                          type="button"
+                          onClick={() => setOpenSections({ [name]: true })}
+                          className={cn(
+                            "flex w-full items-center justify-between rounded-control border px-3.5 py-2.5 text-left transition-colors",
+                            isActive
+                              ? "border-sage/40 bg-sage-muted text-ink-primary"
+                              : "border-line bg-surface text-ink-muted hover:border-line-strong hover:text-ink-primary"
                           )}
-                          <span className="font-mono text-xs font-semibold uppercase tracking-wide text-ink-primary">
+                        >
+                          <span className="font-mono text-xs font-semibold uppercase tracking-wide">
                             {name}
                           </span>
+                          <span className="font-mono text-[11px] text-ink-subtle tabular-nums">
+                            {wc}w
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Right: Clean Section Reading Pane */}
+                  <Panel className="lg:col-span-8">
+                    {selectedEntry ? (
+                      <>
+                        <div className="flex items-center justify-between border-b border-line bg-sidebar px-5 py-3">
+                          <span className="font-mono text-xs font-semibold uppercase tracking-wide text-sage">
+                            {selectedEntry[0]}
+                          </span>
+                          <span className="font-mono text-[11px] text-ink-subtle tabular-nums">
+                            {selectedEntry[1].trim().split(/\s+/).filter(Boolean).length} words
+                          </span>
                         </div>
-                        <span className="font-mono text-[11px] text-ink-subtle tabular-nums">
-                          {wc} words
-                        </span>
-                      </button>
-                      {isOpen && (
-                        <pre className="whitespace-pre-wrap border-t border-line bg-inset p-4 font-mono text-xs leading-relaxed text-ink-muted">
-                          {text}
+                        <pre className="max-h-[460px] overflow-auto whitespace-pre-wrap bg-codebg p-5 font-mono text-xs leading-[1.7] text-ink-secondary">
+                          {selectedEntry[1]}
                         </pre>
-                      )}
-                    </Panel>
-                  );
-                })}
-              </div>
-            )}
+                      </>
+                    ) : (
+                      <div className="p-8 text-center text-xs text-ink-subtle">
+                        No sections parsed.
+                      </div>
+                    )}
+                  </Panel>
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}

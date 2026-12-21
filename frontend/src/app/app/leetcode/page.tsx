@@ -19,6 +19,9 @@ import { Button } from "@/components/ui/Button";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { TabsBar } from "@/components/ui/TabsBar";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { ModuleLoadingSkeleton } from "@/components/ui/Skeleton";
+import { EngineCapabilityBanner } from "@/components/ui/EngineCapabilityBanner";
+import { DEMO_LEETCODE_PAYLOAD } from "@/lib/demoData";
 import { RadialGauge } from "@/components/charts/RadialGauge";
 import { RadarDiagnostic } from "@/components/charts/RadarDiagnostic";
 import { cn } from "@/lib/cn";
@@ -267,6 +270,19 @@ export default function LeetCodeCoachPage() {
         )}
       </div>
 
+      {/* Engine Capability & Demo Mode Bar */}
+      <EngineCapabilityBanner
+        offlineLabel="GraphQL stats, 8-pillar radar & Python AST complexity"
+        geminiUpgradeLabel="cross-language complexity hints & deeper explanations"
+        isDemoActive={Boolean((saved as (LeetCodeSavedState & { _isDemo?: boolean }) | null)?._isDemo)}
+        onLoadDemo={() => {
+          setError(null);
+          setModuleData("leetcode", DEMO_LEETCODE_PAYLOAD);
+          setActiveTab("diagnostics");
+        }}
+        onExitDemo={() => setModuleData("leetcode", null)}
+      />
+
       {/* Ingestion Strip */}
       <Panel shimmer={loading} className="p-4">
         <form onSubmit={(e) => void handleFetchLive(e)} className="flex flex-col gap-3 sm:flex-row">
@@ -402,22 +418,33 @@ export default function LeetCodeCoachPage() {
                 </button>
               </div>
             </div>
-            <div className="overflow-hidden rounded-control border border-line bg-canvas">
+            <div className="overflow-hidden rounded-control border border-line bg-codebg">
               <div className="flex items-center justify-between border-b border-line bg-sidebar px-3.5 py-2 font-mono text-[11px] text-ink-subtle">
                 <span className="flex items-center gap-2">
-                  <span className="h-2 w-2 rounded-full bg-emerald-brand/80" />
+                  <span className="h-2 w-2 rounded-full bg-sage/85" />
                   solution.py
                 </span>
-                <span className="text-blue-brand">
+                <span className="text-ice">
                   {astEngine === "offline" ? "Python 3 · AST" : "Gemini BYOK"}
                 </span>
               </div>
-              <textarea
-                value={codeSnippet}
-                onChange={(e) => setCodeSnippet(e.target.value)}
-                spellCheck={false}
-                className="block h-72 w-full resize-y bg-canvas p-4 font-mono text-xs leading-relaxed text-ink-primary outline-none focus:ring-1 focus:ring-inset focus:ring-emerald-brand/50"
-              />
+              <div className="flex bg-codebg font-mono text-xs leading-relaxed">
+                <div
+                  aria-hidden="true"
+                  className="select-none border-r border-line-subtle bg-sidebar/60 px-3 py-4 text-right text-[11px] text-ink-subtle tabular-nums"
+                >
+                  {codeSnippet.split("\n").map((_, i) => (
+                    <div key={i}>{i + 1}</div>
+                  ))}
+                </div>
+                <textarea
+                  aria-label="Source code editor"
+                  value={codeSnippet}
+                  onChange={(e) => setCodeSnippet(e.target.value)}
+                  spellCheck={false}
+                  className="block min-h-[288px] flex-1 resize-y bg-transparent p-4 font-mono text-xs leading-relaxed text-ink-primary outline-none focus:ring-1 focus:ring-inset focus:ring-sage/50"
+                />
+              </div>
             </div>
             <div className="mt-3 flex justify-end">
               <Button variant="primary" size="sm" onClick={() => void handleAnalyzeCode()} disabled={astLoading}>
@@ -430,7 +457,9 @@ export default function LeetCodeCoachPage() {
             <div className="mb-3 font-mono text-[11px] uppercase tracking-[0.08em] text-ink-subtle">
               Complexity Telemetry
             </div>
-            {!astResult ? (
+            {astLoading ? (
+              <ModuleLoadingSkeleton label="Parsing Python AST..." variant="editor" />
+            ) : !astResult ? (
               <p className="text-xs leading-relaxed text-ink-muted">
                 Click <span className="font-mono text-ink-primary">Analyze Complexity</span> to run
                 real Python <code className="font-mono text-teal">ast.NodeVisitor</code> loop
@@ -647,26 +676,31 @@ export default function LeetCodeCoachPage() {
             </select>
           </div>
 
-          <div className="overflow-hidden rounded-panel border border-line bg-surface">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-line bg-inset font-mono text-[10px] uppercase tracking-[0.08em] text-ink-subtle">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="Adaptive LeetCode roadmap"
+            className="table-region rounded-panel border border-line bg-surface"
+          >
+            <table className="stack-table w-full text-left text-xs">
+              <thead className="border-b border-line bg-sidebar font-mono text-[10px] uppercase tracking-[0.08em] text-ink-subtle">
                 <tr>
-                  <th className="px-4 py-2.5">Problem</th>
-                  <th className="px-4 py-2.5">Difficulty</th>
-                  <th className="hidden px-4 py-2.5 md:table-cell">Pillar / Pattern</th>
-                  <th className="px-4 py-2.5">Priority Reason</th>
+                  <th scope="col" className="px-4 py-3">Problem</th>
+                  <th scope="col" className="px-4 py-3">Difficulty</th>
+                  <th scope="col" className="px-4 py-3">Pillar / Pattern</th>
+                  <th scope="col" className="px-4 py-3">Priority Reason</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line-subtle">
                 {saved.roadmap.slice(0, 25).map((p, idx) => (
                   <tr key={`${p.name}-${idx}`} className="hover:bg-elevated/60">
-                    <td className="px-4 py-2.5 font-medium text-ink-primary">
+                    <td data-label="Problem" className="px-4 py-3 font-medium text-ink-primary">
                       {p.url && p.url.startsWith("https://") ? (
                         <a
                           href={p.url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 hover:text-cobalt"
+                          className="inline-flex items-center gap-1 hover:text-sage"
                         >
                           {p.name}
                           <ExternalLink className="h-3 w-3 text-ink-subtle" />
@@ -675,7 +709,7 @@ export default function LeetCodeCoachPage() {
                         p.name
                       )}
                     </td>
-                    <td className="px-4 py-2.5">
+                    <td data-label="Difficulty" className="px-4 py-3">
                       <StatusBadge
                         tone={
                           p.difficulty === "Easy"
@@ -688,10 +722,10 @@ export default function LeetCodeCoachPage() {
                         {p.difficulty}
                       </StatusBadge>
                     </td>
-                    <td className="hidden px-4 py-2.5 font-mono text-[11px] text-ink-muted md:table-cell">
+                    <td data-label="Pattern" className="px-4 py-3 font-mono text-[11px] text-ink-muted">
                       {p.sub_pattern || p.pillar}
                     </td>
-                    <td className="px-4 py-2.5 text-ink-muted">{p.priority_reason}</td>
+                    <td data-label="Reason" className="px-4 py-3 text-ink-muted">{p.priority_reason}</td>
                   </tr>
                 ))}
               </tbody>

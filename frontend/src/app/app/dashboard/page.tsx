@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/Button";
 import { MetricTile } from "@/components/ui/MetricTile";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { TabsBar } from "@/components/ui/TabsBar";
+import { EngineCapabilityBanner } from "@/components/ui/EngineCapabilityBanner";
 import { RadialGauge } from "@/components/charts/RadialGauge";
 import { RadarDiagnostic } from "@/components/charts/RadarDiagnostic";
 import {
@@ -207,19 +208,22 @@ export default function PlacementDashboardPage() {
     })();
   }, [effScores.resume, effScores.github, effScores.interview, effScores.leetcode, targetTier]);
 
-  // Persist every placement edit (milestones, pipeline, strategy, metadata, readiness)
+  // Persist real placement edits (debounced; never overwrite Firestore while simulation presets are active)
   useEffect(() => {
-    if (!readiness) return;
-    setModuleData("placement", {
-      candidate_name: candidateName,
-      target_date: targetDate,
-      target_tier: targetTier,
-      readiness,
-      milestones,
-      pipeline,
-      strategy,
-    });
-  }, [candidateName, targetDate, targetTier, readiness, milestones, pipeline, strategy, setModuleData]);
+    if (!readiness || presetScores) return;
+    const timer = window.setTimeout(() => {
+      setModuleData("placement", {
+        candidate_name: candidateName,
+        target_date: targetDate,
+        target_tier: targetTier,
+        readiness,
+        milestones,
+        pipeline,
+        strategy,
+      });
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [candidateName, targetDate, targetTier, readiness, milestones, pipeline, strategy, presetScores, setModuleData]);
 
   const milestoneProgress = useMemo(() => {
     const total = milestones.length;
@@ -376,6 +380,23 @@ export default function PlacementDashboardPage() {
         </div>
       </div>
 
+      {/* Engine Capability & Demo Mode Bar */}
+      <EngineCapabilityBanner
+        offlineLabel="ERS gauge, 4-pillar radar, milestones & pipeline tracker"
+        geminiUpgradeLabel="AI-written 4-week executive sprint narrative"
+        isDemoActive={Boolean(presetScores)}
+        onLoadDemo={() => {
+          setPresetScores({ resume: 78, github: 76, interview: 74, leetcode: 77 });
+          if (defaults?.sample_pipeline?.length && pipeline.length === 0) {
+            setPipeline(defaults.sample_pipeline);
+          }
+        }}
+        onExitDemo={() => {
+          setPresetScores(null);
+        }}
+        demoLabel="Try Demo Profile"
+      />
+
       {/* Config Bar */}
       <Panel className="p-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 lg:items-end">
@@ -408,7 +429,7 @@ export default function PlacementDashboardPage() {
             <select
               value={targetTier}
               onChange={(e) => setTargetTier(e.target.value)}
-              className="h-9 w-full rounded-control border border-line bg-inset px-3 text-xs text-ink-primary outline-none focus:border-cobalt"
+              className="min-h-[38px] w-full rounded-control border border-line bg-inset px-3 py-1.5 text-xs text-ink-primary outline-none focus:border-coral"
             >
               {tierNames.map((t) => (
                 <option key={t} value={t}>
@@ -700,7 +721,7 @@ export default function PlacementDashboardPage() {
                     type="checkbox"
                     checked={m.completed}
                     onChange={() => toggleMilestone(m.id)}
-                    className="mt-0.5 h-4 w-4 accent-[#42D6A4]"
+                    className="mt-0.5 h-4 w-4 accent-[#E06D53]"
                   />
                   <div>
                     <div

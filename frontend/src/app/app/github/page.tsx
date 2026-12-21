@@ -23,6 +23,9 @@ import { Button } from "@/components/ui/Button";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { TabsBar } from "@/components/ui/TabsBar";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { ModuleLoadingSkeleton } from "@/components/ui/Skeleton";
+import { EngineCapabilityBanner } from "@/components/ui/EngineCapabilityBanner";
+import { DEMO_GITHUB_PAYLOAD } from "@/lib/demoData";
 import { RadialGauge } from "@/components/charts/RadialGauge";
 import { StageFunnelBar } from "@/components/charts/StageFunnelBar";
 import { cn } from "@/lib/cn";
@@ -247,7 +250,7 @@ export default function GitHubAnalyzerPage() {
       .sort((a, b) => b[1] - a[1])
       .slice(0, 7);
     const total = entries.reduce((acc, [, v]) => acc + v, 0) || 1;
-    const colors = ["#42D6A4", "#62A8FF", "#35D399", "#F5B84B", "#9BA9B8", "#F07178", "#647487"];
+    const colors = ["#E06D53", "#E4E4E7", "#7DD3FC", "#22C55E", "#F59E0B", "#EF4444", "#71717A"];
     return entries.map(([label, bytes], idx) => ({
       label,
       value: Math.round((bytes / total) * 1000) / 10,
@@ -296,6 +299,18 @@ export default function GitHubAnalyzerPage() {
         )}
       </div>
 
+      {/* Engine Capability & Demo Mode Bar */}
+      <EngineCapabilityBanner
+        offlineLabel="Deep repo tree scan, Link-header commits & grounded critique"
+        geminiUpgradeLabel="richer recruiter critique & tailored talking points"
+        isDemoActive={Boolean((saved as (GitHubSavedState & { _isDemo?: boolean }) | null)?._isDemo)}
+        onLoadDemo={() => {
+          setError(null);
+          setModuleData("github", DEMO_GITHUB_PAYLOAD);
+        }}
+        onExitDemo={() => setModuleData("github", null)}
+      />
+
       {/* Input Strip */}
       <Panel shimmer={loading} className="p-4">
         <form onSubmit={handleAnalyze} className="flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -332,7 +347,9 @@ export default function GitHubAnalyzerPage() {
         )}
       </Panel>
 
-      {!saved ? (
+      {loading ? (
+        <ModuleLoadingSkeleton label="Inspecting GitHub repositories..." variant="list" />
+      ) : !saved ? (
         <EmptyState
           title="No GitHub telemetry loaded"
           description="Enter any public GitHub username to inspect top repositories for automated tests, CI workflows, README quality, and iterative commit cadence."

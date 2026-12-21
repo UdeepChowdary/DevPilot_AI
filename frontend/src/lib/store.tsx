@@ -62,6 +62,108 @@ function extractNumeric(obj: unknown, ...keys: string[]): number | null {
   return typeof curr === "number" && Number.isFinite(curr) ? Math.round(curr) : null;
 }
 
+/**
+ * Normalize legacy Streamlit v3.3 Firestore documents so v4.0 Next.js pages
+ * hydrate seamlessly without crashing on older field names (e.g. kw -> keywords, bullets -> enhanced_bullets).
+ */
+function normalizeHydratedModules(raw: Partial<AppModuleState>): Partial<AppModuleState> {
+  const out: Partial<AppModuleState> = { ...raw };
+
+  if (out.resume && typeof out.resume === "object") {
+    const r = out.resume as Record<string, unknown>;
+    const hasV4Shape = Boolean(r.ats && r.keywords && Array.isArray(r.enhanced_bullets));
+    if (!hasV4Shape) {
+      const kw = (r.keywords || r.kw || {}) as Record<string, unknown>;
+      const ats = (r.ats || {}) as Record<string, unknown>;
+      const bullets = Array.isArray(r.enhanced_bullets)
+        ? r.enhanced_bullets
+        : Array.isArray(r.bullets)
+          ? r.bullets
+          : [];
+      out.resume = {
+        ...r,
+        filename: typeof r.filename === "string" ? r.filename : "resume.pdf",
+        word_count: typeof r.word_count === "number" ? r.word_count : 0,
+        sections: (r.sections && typeof r.sections === "object" ? r.sections : {}) as Record<string, string>,
+        ats: {
+          total: typeof ats.total === "number" ? ats.total : 0,
+          breakdown: Array.isArray(ats.breakdown) ? ats.breakdown : [],
+          strengths: Array.isArray(ats.strengths) ? ats.strengths : [],
+          weaknesses: Array.isArray(ats.weaknesses) ? ats.weaknesses : [],
+          ...ats,
+        },
+        keywords: {
+          matched: Array.isArray(kw.matched) ? kw.matched : [],
+          missing: Array.isArray(kw.missing) ? kw.missing : [],
+          match_rate: typeof kw.match_rate === "number" ? kw.match_rate : null,
+          ...kw,
+        },
+        enhanced_bullets: bullets,
+        engine_used: typeof r.engine_used === "string" ? r.engine_used : "Cloud Synced",
+        jd_provided: Boolean(r.jd_provided),
+      };
+    }
+  }
+
+  if (out.github && typeof out.github === "object") {
+    const g = out.github as Record<string, unknown>;
+    const audit = (g.audit || {}) as Record<string, unknown>;
+    const data = (g.data || {}) as Record<string, unknown>;
+    out.github = {
+      ...g,
+      audit: {
+        total_score: 0,
+        grade: "N/A",
+        verdict: "",
+        dimensions: {},
+        red_flags: [],
+        green_flags: [],
+        action_checklist: [],
+        repo_audits: [],
+        ...audit,
+      },
+      data: {
+        profile: {},
+        language_bytes: {},
+        stats: {},
+        ...data,
+      },
+      markdown_report: typeof g.markdown_report === "string" ? g.markdown_report : "",
+    };
+  }
+
+  if (out.leetcode && typeof out.leetcode === "object") {
+    const l = out.leetcode as Record<string, unknown>;
+    const audit = (l.audit || {}) as Record<string, unknown>;
+    const stats = (l.stats || {}) as Record<string, unknown>;
+    out.leetcode = {
+      ...l,
+      stats: {
+        username: "unknown",
+        ranking: 0,
+        total_solved: 0,
+        easy_solved: 0,
+        medium_solved: 0,
+        hard_solved: 0,
+        ...stats,
+      },
+      audit: {
+        total_score: 0,
+        grade: "N/A",
+        verdict: "",
+        dimensions: {},
+        radar_data: [],
+        strengths: [],
+        blind_spots: [],
+        ...audit,
+      },
+      roadmap: Array.isArray(l.roadmap) ? l.roadmap : [],
+    };
+  }
+
+  return out;
+}
+
 export function DevPilotProvider({ children }: { children: React.ReactNode }) {
   const [modules, setModules] = useState<AppModuleState>(EMPTY_MODULES);
   const [geminiKey, setGeminiKeyState] = useState("");
@@ -128,7 +230,7 @@ export function DevPilotProvider({ children }: { children: React.ReactNode }) {
           idToken,
         });
         if (res?.modules) {
-          setModules((prev) => ({ ...prev, ...res.modules }));
+          setModules((prev) => ({ ...prev, ...normalizeHydratedModules(res.modules) }));
         }
         setSyncStatus("synced");
       } catch {
@@ -150,7 +252,8 @@ export function DevPilotProvider({ children }: { children: React.ReactNode }) {
   const setModuleData = useCallback(
     (mod: keyof AppModuleState, data: Record<string, unknown> | null) => {
       setModules((prev) => ({ ...prev, [mod]: data }));
-      if (user && data) {
+      // Never overwrite real cloud Firestore data with illustrative Demo Mode payloads
+      if (user && data && !data._isDemo) {
         void (async () => {
           try {
             setSyncStatus("syncing");
