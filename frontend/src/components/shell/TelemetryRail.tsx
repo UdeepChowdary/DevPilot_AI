@@ -15,6 +15,7 @@ import {
   PanelLeftOpen,
   LogOut,
   User,
+  Star,
 } from "lucide-react";
 import { cn, scoreTone } from "@/lib/cn";
 import { useDevPilot } from "@/lib/store";
@@ -42,16 +43,16 @@ function MiniErsRing({ score, size = 40 }: { score: number | null; size?: number
   const tone = scoreTone(score);
   const strokeColor =
     tone === "strong"
-      ? "#35D399"
+      ? "#22C55E"
       : tone === "warn"
-        ? "#F5B84B"
+        ? "#F59E0B"
         : tone === "critical"
-          ? "#F07178"
-          : "#263442";
+          ? "#EF4444"
+          : "#272730";
 
   return (
     <svg width={size} height={size} className="-rotate-90" aria-hidden="true">
-      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#1C2734" strokeWidth={stroke} />
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#1D1D24" strokeWidth={stroke} />
       <circle
         cx={size / 2}
         cy={size / 2}
@@ -256,6 +257,20 @@ export function TelemetryRail() {
             {!railCollapsed && <span className="truncate">Sign in for cloud sync</span>}
           </Link>
         )}
+
+        <a
+          href="https://github.com/UdeepChowdary/DevPilot_AI"
+          target="_blank"
+          rel="noopener noreferrer"
+          title={railCollapsed ? "Star DevPilot AI on GitHub" : undefined}
+          className={cn(
+            "flex w-full items-center gap-2 rounded-control border border-line bg-surface px-2.5 py-2 text-xs text-ink-secondary transition-colors hover:border-coral/40 hover:text-ink-primary",
+            railCollapsed && "justify-center px-0"
+          )}
+        >
+          <Star className="h-3.5 w-3.5 shrink-0 text-coral" />
+          {!railCollapsed && <span className="truncate">Star on GitHub</span>}
+        </a>
 
         <button
           type="button"

@@ -14,6 +14,7 @@ import {
   PanelLeft,
   UserCheck,
   Settings,
+  Star,
 } from "lucide-react";
 import { useDevPilot } from "@/lib/store";
 
@@ -49,7 +50,7 @@ export function CommandPalette() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/70 px-4 pt-[15vh] backdrop-blur-[3px]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/75 px-4 pt-[15vh] backdrop-blur-[4px]"
       onClick={() => setCommandOpen(false)}
     >
       <div className="w-full max-w-lg" onClick={(e) => e.stopPropagation()}>
@@ -115,6 +116,22 @@ export function CommandPalette() {
                 <span className="flex items-center gap-2.5">
                   <UserCheck className="h-4 w-4 text-ink-muted" /> Account &amp; Cloud Sync
                 </span>
+              </Command.Item>
+              <Command.Item
+                onSelect={() =>
+                  runAndClose(() =>
+                    window.open(
+                      "https://github.com/UdeepChowdary/DevPilot_AI",
+                      "_blank",
+                      "noopener,noreferrer"
+                    )
+                  )
+                }
+              >
+                <span className="flex items-center gap-2.5">
+                  <Star className="h-4 w-4 text-coral" /> Star DevPilot AI on GitHub
+                </span>
+                <span className="font-mono text-[10px] text-ink-subtle">OPEN SOURCE</span>
               </Command.Item>
             </Command.Group>
           </Command.List>

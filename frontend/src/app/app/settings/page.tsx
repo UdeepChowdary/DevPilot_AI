@@ -334,6 +334,12 @@ export default function SettingsPage() {
                   <div>
                     <div className="font-medium">Backend unreachable</div>
                     <div className="mt-0.5 font-mono text-[11px] opacity-90">{healthError}</div>
+                    <div className="mt-2 font-mono text-[10px] text-ink-muted">
+                      Run locally:{" "}
+                      <code className="text-ice">
+                        python -m uvicorn backend.main:app --reload --port 8000
+                      </code>
+                    </div>
                   </div>
                 </div>
               ) : (

@@ -49,23 +49,30 @@ export function DevPilotLogo({
         : "text-[17px] tracking-[0.055em]";
 
   const primaryColor =
-    variant === "light" || variant === "mono-dark" ? "#090D12" : "#F4F7FA";
+    variant === "light" || variant === "mono-dark" ? "#09090B" : "#FAFAFA";
   const aiColor =
     variant === "mono-white"
       ? "#FFFFFF"
       : variant === "mono-dark"
-        ? "#090D12"
+        ? "#09090B"
         : variant === "light"
-          ? "#25B889"
-          : "#42D6A4";
+          ? "#C4543B"
+          : "#E06D53";
 
   if (variant === "symbol") {
-    return <DevPilotSymbol size={symSize} color={primaryColor} className={className} />;
+    return (
+      <DevPilotSymbol
+        size={symSize}
+        color={primaryColor}
+        accentTail={variant === "symbol" ? "#E06D53" : undefined}
+        className={className}
+      />
+    );
   }
 
   return (
     <span className={cn("inline-flex items-center gap-2.5 select-none", className)}>
-      <DevPilotSymbol size={symSize} color={primaryColor} />
+      <DevPilotSymbol size={symSize} color={primaryColor} accentTail={aiColor} />
       <span className="flex flex-col leading-none">
         <span
           className={cn("font-wordmark font-normal whitespace-nowrap", textSize)}

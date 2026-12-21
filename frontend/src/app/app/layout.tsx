@@ -11,6 +11,7 @@ import {
   Code2,
   Target,
   Settings,
+  Star,
   X,
 } from "lucide-react";
 import { TelemetryRail } from "@/components/shell/TelemetryRail";
@@ -86,6 +87,17 @@ export default function AppShellLayout({ children }: { children: React.ReactNode
                 );
               })}
             </nav>
+            <div className="mt-auto border-t border-line pt-3">
+              <a
+                href="https://github.com/UdeepChowdary/DevPilot_AI"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-2.5 rounded-control border border-line bg-surface px-3 py-2.5 text-sm font-medium text-ink-secondary transition-colors hover:border-coral/40 hover:text-ink-primary"
+              >
+                <Star className="h-4 w-4 shrink-0 text-coral" strokeWidth={1.75} />
+                Star on GitHub
+              </a>
+            </div>
           </div>
         </div>
       )}

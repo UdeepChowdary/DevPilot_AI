@@ -5,7 +5,7 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        // Official Obsidian Engineering Console Tokens
+        // Graphite Neutral × Signal Coral Design System (RGB alpha-value enabled!)
         canvas: "var(--bg-background)",
         sidebar: "var(--bg-sidebar)",
         surface: "var(--bg-surface)",
@@ -17,60 +17,77 @@ const config: Config = {
           DEFAULT: "var(--border-default)",
           strong: "var(--border-strong)",
         },
+        coral: {
+          DEFAULT: "rgb(var(--accent-coral-rgb) / <alpha-value>)",
+          hover: "var(--accent-coral-hover)",
+          muted: "var(--accent-coral-muted)",
+        },
+        // Semantic aliases mapped cleanly so every primitive & module supports /opacity modifiers
+        sage: {
+          DEFAULT: "rgb(var(--accent-coral-rgb) / <alpha-value>)",
+          hover: "var(--accent-coral-hover)",
+          muted: "var(--accent-coral-muted)",
+        },
+        ice: {
+          DEFAULT: "rgb(var(--accent-ice-rgb) / <alpha-value>)",
+          muted: "var(--accent-ice-muted)",
+          soft: "rgb(var(--accent-sky-rgb) / <alpha-value>)",
+        },
         emerald: {
-          brand: "var(--accent-emerald)",
-          hover: "var(--accent-emerald-hover)",
-          muted: "var(--accent-emerald-muted)",
+          brand: "rgb(var(--accent-coral-rgb) / <alpha-value>)",
+          hover: "var(--accent-coral-hover)",
+          muted: "var(--accent-coral-muted)",
         },
         blue: {
-          brand: "var(--accent-blue)",
-          muted: "var(--accent-blue-muted)",
+          brand: "rgb(var(--accent-ice-rgb) / <alpha-value>)",
+          muted: "var(--accent-ice-muted)",
         },
-        // Semantic aliases used consistently across UI primitives & modules
         accent: {
-          DEFAULT: "var(--accent-emerald)",
-          hover: "var(--accent-emerald-hover)",
-          muted: "var(--accent-emerald-muted)",
+          DEFAULT: "rgb(var(--accent-coral-rgb) / <alpha-value>)",
+          hover: "var(--accent-coral-hover)",
+          muted: "var(--accent-coral-muted)",
         },
         cobalt: {
-          DEFAULT: "var(--accent-blue)",
-          muted: "var(--accent-blue-muted)",
+          DEFAULT: "rgb(var(--accent-ice-rgb) / <alpha-value>)",
+          muted: "var(--accent-ice-muted)",
         },
         teal: {
-          DEFAULT: "var(--accent-emerald)",
-          muted: "var(--accent-emerald-muted)",
+          DEFAULT: "rgb(var(--accent-coral-rgb) / <alpha-value>)",
+          muted: "var(--accent-coral-muted)",
         },
         status: {
-          strong: "var(--color-success)",
+          strong: "rgb(var(--color-success-rgb) / <alpha-value>)",
           "strong-bg": "var(--color-success-bg)",
-          warn: "var(--color-warning)",
+          warn: "rgb(var(--color-warning-rgb) / <alpha-value>)",
           "warn-bg": "var(--color-warning-bg)",
-          critical: "var(--color-danger)",
+          critical: "rgb(var(--color-danger-rgb) / <alpha-value>)",
           "critical-bg": "var(--color-danger-bg)",
+          info: "rgb(var(--accent-sky-rgb) / <alpha-value>)",
+          "info-bg": "var(--color-info-bg)",
         },
         ink: {
           primary: "var(--text-primary)",
           secondary: "var(--text-secondary)",
           muted: "var(--text-secondary)",
           subtle: "var(--text-muted)",
-          inverse: "#090D12",
+          inverse: "#09090B",
         },
       },
       fontFamily: {
-        display: ["var(--font-space-grotesk)", "var(--font-inter)", "system-ui", "sans-serif"],
-        sans: ["var(--font-inter)", "system-ui", "sans-serif"],
+        display: ["var(--font-space-grotesk)", "var(--font-dm-sans)", "system-ui", "sans-serif"],
+        sans: ["var(--font-dm-sans)", "system-ui", "sans-serif"],
         mono: ["var(--font-jetbrains-mono)", "ui-monospace", "SFMono-Regular", "monospace"],
         wordmark: ["var(--font-michroma)", "var(--font-space-grotesk)", "sans-serif"],
         serif: ["var(--font-space-grotesk)", "system-ui", "sans-serif"],
       },
       borderRadius: {
-        panel: "10px",
-        control: "6px",
-        badge: "4px",
+        panel: "12px",
+        control: "8px",
+        badge: "5px",
       },
       boxShadow: {
-        console: "0 12px 32px -12px rgba(0, 0, 0, 0.55)",
-        card: "0 1px 2px rgba(0, 0, 0, 0.25)",
+        console: "0 24px 64px -20px rgba(0, 0, 0, 0.85)",
+        card: "0 1px 2px rgba(0, 0, 0, 0.4)",
       },
     },
   },

@@ -3,38 +3,53 @@
 @tailwind utilities;
 
 :root {
-  /* Official Obsidian Engineering Console Palette */
-  --bg-background: #090d12;
-  --bg-sidebar: #0d131b;
-  --bg-surface: #121a24;
-  --bg-elevated: #192431;
-  --bg-inset: #0b1017;
-  --bg-code: #0b1017;
+  /* True Neutral Graphite × Signal Coral Palette */
+  --bg-background: #09090b;
+  --bg-sidebar: #0d0d11;
+  --bg-surface: #121216;
+  --bg-elevated: #1a1a21;
+  --bg-inset: #0b0b0e;
+  --bg-code: #08080a;
 
-  /* Precision Borders */
-  --border-subtle: #1c2734;
-  --border-default: #263442;
-  --border-strong: #36495c;
+  /* Crisp Neutral Hairlines */
+  --border-subtle: #1d1d24;
+  --border-default: #272730;
+  --border-strong: #3a3a47;
 
-  /* Brand & Interaction Accents */
-  --accent-emerald: #42d6a4;
-  --accent-emerald-hover: #35c292;
-  --accent-emerald-muted: rgba(66, 214, 164, 0.1);
-  --accent-blue: #62a8ff;
-  --accent-blue-muted: rgba(98, 168, 255, 0.11);
+  /* Refined Muted Accent — Brushed Coral (quiet warmth over monochrome Graphite) */
+  --accent-coral: #e06d53;
+  --accent-coral-rgb: 224 109 83;
+  --accent-coral-hover: #ea7e66;
+  --accent-coral-muted: rgba(224, 109, 83, 0.1);
 
-  /* Status Palette */
-  --color-success: #35d399;
-  --color-success-bg: rgba(53, 211, 153, 0.1);
-  --color-warning: #f5b84b;
-  --color-warning-bg: rgba(245, 184, 75, 0.1);
-  --color-danger: #f07178;
-  --color-danger-bg: rgba(240, 113, 120, 0.1);
+  /* Crisp Neutral Supporting Accent */
+  --accent-ice: #e4e4e7;
+  --accent-ice-rgb: 228 228 231;
+  --accent-ice-muted: rgba(228, 228, 231, 0.08);
+  --accent-sky: #7dd3fc;
+  --accent-sky-rgb: 125 211 252;
 
-  /* Typography Colors */
-  --text-primary: #f4f7fa;
-  --text-secondary: #9ba9b8;
-  --text-muted: #647487;
+  /* Universal Semantic Status Palette */
+  --color-success: #22c55e;
+  --color-success-rgb: 34 197 94;
+  --color-success-bg: rgba(34, 197, 94, 0.11);
+  --color-warning: #f59e0b;
+  --color-warning-rgb: 245 158 11;
+  --color-warning-bg: rgba(245, 158, 11, 0.12);
+  --color-danger: #ef4444;
+  --color-danger-rgb: 239 68 68;
+  --color-danger-bg: rgba(239, 68, 68, 0.12);
+  --color-info: #7dd3fc;
+  --color-info-bg: rgba(125, 211, 252, 0.11);
+
+  /* Neutral Zinc Typography */
+  --text-primary: #fafafa;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
+
+  /* Skeleton Surface Blending (oklab per Modern Web Guidance) */
+  --skeleton-tone: color-mix(in oklab, var(--bg-surface) 84%, var(--text-primary));
+  --skeleton-highlight: color-mix(in oklab, var(--bg-elevated) 70%, var(--text-primary));
 }
 
 * {
@@ -45,6 +60,8 @@
 html {
   scroll-behavior: smooth;
   color-scheme: dark;
+  accent-color: var(--accent-coral);
+  scrollbar-color: var(--border-strong) var(--bg-background);
 }
 
 html,
@@ -56,12 +73,37 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-/* Subtle engineering dot/hairline backdrop reserved strictly for hero frame */
+::selection {
+  background-color: rgba(224, 109, 83, 0.24);
+  color: var(--text-primary);
+}
+
+input:not([type="range"]):not([type="checkbox"]):not([type="file"]):user-invalid,
+textarea:user-invalid,
+select:user-invalid {
+  border-color: var(--color-danger);
+}
+
+/* Crisp studio dot/grid backdrop strictly for hero */
 .console-grid {
   background-image:
-    linear-gradient(to right, rgba(38, 52, 66, 0.32) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(38, 52, 66, 0.32) 1px, transparent 1px);
-  background-size: 48px 48px;
+    linear-gradient(to right, rgba(255, 255, 255, 0.032) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.032) 1px, transparent 1px);
+  background-size: 64px 64px;
+}
+
+/* Ultra-clean 1px coral horizon highlight on flagship stage frames */
+.horizon-edge {
+  position: relative;
+}
+.horizon-edge::before {
+  content: "";
+  position: absolute;
+  inset-x: 12%;
+  top: 0;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent 0%, rgba(224, 109, 83, 0.42) 50%, transparent 100%);
 }
 
 .tabular-nums {
@@ -76,22 +118,32 @@ body {
   text-wrap: pretty;
 }
 
-/* Refined dark scrollbar */
-::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+/* Hide noisy horizontal scrollbars only on sleek tab strips */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
-::-webkit-scrollbar-track {
-  background: var(--bg-background);
-}
-::-webkit-scrollbar-thumb {
-  background: var(--border-default);
-  border-radius: 4px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: var(--border-strong);
+.no-scrollbar {
+  scrollbar-width: none;
 }
 
+/* Native <dialog> modal scroll containment & backdrop */
+dialog:modal {
+  overscroll-behavior: contain;
+  background: transparent;
+  border: none;
+  padding: 0;
+  max-width: min(92vw, 28rem);
+  width: 100%;
+  margin: auto;
+}
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(5px);
+}
+
+/* Progress sweep */
 @keyframes scanSweep {
   0% {
     transform: translateX(-100%);
@@ -105,14 +157,98 @@ body {
   animation: scanSweep 1.35s ease-in-out infinite;
 }
 
-/* cmdk palette styled as Obsidian Command Console */
+/* Skeleton shimmer respecting reduced motion & forced colors */
+.skeleton-block {
+  background-color: var(--skeleton-tone);
+  border-radius: 6px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes skeletonSweep {
+    0% {
+      background-position: -200% 0;
+    }
+    100% {
+      background-position: 200% 0;
+    }
+  }
+  .skeleton-block {
+    background-image: linear-gradient(
+      110deg,
+      transparent 20%,
+      var(--skeleton-highlight) 50%,
+      transparent 80%
+    );
+    background-size: 200% 100%;
+    animation: skeletonSweep 1.8s linear infinite;
+  }
+}
+
+@media (forced-colors: active) {
+  .skeleton-block {
+    forced-color-adjust: none;
+    background: GrayText;
+  }
+}
+
+/* Accessible responsive table wrapper (@container) */
+.table-region {
+  overflow: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+}
+.table-region thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+}
+
+@container (width < 600px) {
+  .stack-table,
+  .stack-table thead,
+  .stack-table tbody,
+  .stack-table tr,
+  .stack-table th,
+  .stack-table td {
+    display: block;
+  }
+  .stack-table thead {
+    display: none;
+  }
+  .stack-table tr {
+    margin-block-end: 0.75rem;
+    border: 1px solid var(--border-default);
+    border-radius: 8px;
+    background: var(--bg-surface);
+    padding: 0.5rem 0.75rem;
+  }
+  .stack-table td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.35rem 0 !important;
+    border: 0 !important;
+  }
+  .stack-table td[data-label]::before {
+    content: attr(data-label);
+    font-family: var(--font-jetbrains-mono), monospace;
+    font-size: 0.625rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
+}
+
+/* cmdk Command Palette — Graphite Console */
 [cmdk-root] {
   width: 100%;
   background: var(--bg-surface);
-  border: 1px solid var(--border-default);
-  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
   overflow: hidden;
-  box-shadow: 0 24px 64px -16px rgba(0, 0, 0, 0.72);
+  box-shadow: 0 28px 68px -18px rgba(0, 0, 0, 0.85);
 }
 [cmdk-input] {
   width: 100%;
@@ -144,14 +280,15 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 9px 10px;
-  border-radius: 6px;
+  padding: 10px 12px;
+  min-height: 40px;
+  border-radius: 8px;
   font-size: 0.875rem;
   color: var(--text-secondary);
   cursor: pointer;
 }
 [cmdk-item][data-selected="true"] {
-  background: var(--accent-emerald-muted);
+  background: var(--accent-coral-muted);
   color: var(--text-primary);
 }
 [cmdk-empty] {
@@ -159,4 +296,16 @@ body {
   text-align: center;
   color: var(--text-muted);
   font-size: 0.875rem;
+}
+
+/* Native accessible FAQ disclosure */
+details.faq-item > summary {
+  list-style: none;
+  cursor: pointer;
+}
+details.faq-item > summary::-webkit-details-marker {
+  display: none;
+}
+details.faq-item[open] .faq-chevron {
+  transform: rotate(180deg);
 }

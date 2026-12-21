@@ -52,13 +52,13 @@ const DEFAULT_STAGES = [
 ];
 
 const STAGE_HEX: Record<string, string> = {
-  Wishlist: "#647487",
-  Applied: "#62A8FF",
-  "OA / Screen": "#42D6A4",
-  "Technical Round": "#F5B84B",
-  "Final Round": "#9BA9B8",
-  "Offer Received": "#35D399",
-  "Archived / Rejected": "#F07178",
+  Wishlist: "#71717A",
+  Applied: "#7DD3FC",
+  "OA / Screen": "#E4E4E7",
+  "Technical Round": "#F59E0B",
+  "Final Round": "#A1A1AA",
+  "Offer Received": "#22C55E",
+  "Archived / Rejected": "#EF4444",
 };
 
 export function PipelineManager({
@@ -201,7 +201,7 @@ export function PipelineManager({
             items={activeStages.map((s) => ({
               label: s,
               value: analytics.by_stage[s] || 0,
-              color: STAGE_HEX[s] || "#42D6A4",
+              color: STAGE_HEX[s] || "#E06D53",
             }))}
             height={210}
           />
@@ -369,7 +369,7 @@ export function PipelineManager({
                   <span className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wide text-ink-muted">
                     <span
                       className="h-2 w-2 rounded-full"
-                      style={{ backgroundColor: STAGE_HEX[colStage] || "#42D6A4" }}
+                      style={{ backgroundColor: STAGE_HEX[colStage] || "#E06D53" }}
                     />
                     {colStage}
                   </span>
@@ -425,28 +425,34 @@ export function PipelineManager({
           })}
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-panel border border-line bg-surface">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-line bg-inset font-mono text-[10px] uppercase tracking-[0.08em] text-ink-subtle">
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label="Application pipeline table"
+          className="table-region rounded-panel border border-line bg-surface"
+        >
+          <table className="stack-table w-full text-left text-xs">
+            <thead className="border-b border-line bg-sidebar font-mono text-[10px] uppercase tracking-[0.08em] text-ink-subtle">
               <tr>
-                <th className="px-4 py-2.5">Company</th>
-                <th className="px-4 py-2.5">Role</th>
-                <th className="px-4 py-2.5">Stage</th>
-                <th className="hidden px-4 py-2.5 md:table-cell">Date</th>
-                <th className="hidden px-4 py-2.5 lg:table-cell">Compensation</th>
-                <th className="px-4 py-2.5 text-right">Action</th>
+                <th scope="col" className="px-4 py-3">Company</th>
+                <th scope="col" className="px-4 py-3">Role</th>
+                <th scope="col" className="px-4 py-3">Stage</th>
+                <th scope="col" className="px-4 py-3">Date</th>
+                <th scope="col" className="px-4 py-3">Compensation</th>
+                <th scope="col" className="px-4 py-3 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line-subtle">
               {applications.map((app) => (
                 <tr key={app.id} className="hover:bg-elevated/50">
-                  <td className="px-4 py-2.5 font-medium text-ink-primary">{app.company}</td>
-                  <td className="px-4 py-2.5 text-ink-muted">{app.role}</td>
-                  <td className="px-4 py-2.5">
+                  <td data-label="Company" className="px-4 py-3 font-medium text-ink-primary">{app.company}</td>
+                  <td data-label="Role" className="px-4 py-3 text-ink-muted">{app.role}</td>
+                  <td data-label="Stage" className="px-4 py-3">
                     <select
+                      aria-label={`Stage for ${app.company}`}
                       value={app.stage}
                       onChange={(e) => handleStageChange(app.id, e.target.value)}
-                      className="h-7 rounded border border-line bg-inset px-2 font-mono text-[11px] text-ink-primary outline-none"
+                      className="h-8 rounded-control border border-line bg-inset px-2 font-mono text-[11px] text-ink-primary outline-none focus:border-sage"
                     >
                       {activeStages.map((s) => (
                         <option key={s} value={s}>
@@ -455,17 +461,18 @@ export function PipelineManager({
                       ))}
                     </select>
                   </td>
-                  <td className="hidden px-4 py-2.5 font-mono text-[11px] text-ink-subtle tabular-nums md:table-cell">
+                  <td data-label="Date" className="px-4 py-3 font-mono text-[11px] text-ink-subtle tabular-nums">
                     {app.applied_date}
                   </td>
-                  <td className="hidden px-4 py-2.5 font-mono text-[11px] text-ink-muted lg:table-cell">
+                  <td data-label="Comp" className="px-4 py-3 font-mono text-[11px] text-ink-muted">
                     <StatusBadge tone="neutral">{app.compensation || "N/A"}</StatusBadge>
                   </td>
-                  <td className="px-4 py-2.5 text-right">
+                  <td data-label="Action" className="px-4 py-3 text-right">
                     <button
                       type="button"
                       onClick={() => handleDelete(app.id)}
-                      className="rounded p-1 text-ink-subtle hover:bg-status-critical-bg hover:text-status-critical"
+                      aria-label={`Delete ${app.company}`}
+                      className="rounded-control p-1.5 text-ink-subtle hover:bg-status-critical-bg hover:text-status-critical"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>

@@ -1,5 +1,5 @@
-import type { Metadata } from "next";
-import { Space_Grotesk, Inter, JetBrains_Mono, Michroma } from "next/font/google";
+import type { Metadata, Viewport } from "next";
+import { Space_Grotesk, DM_Sans, JetBrains_Mono, Michroma } from "next/font/google";
 import { MotionConfig } from "framer-motion";
 import { DevPilotProvider } from "@/lib/store";
 import "./globals.css";
@@ -7,50 +7,58 @@ import "./globals.css";
 const spaceGrotesk = Space_Grotesk({
   subsets: ["latin"],
   variable: "--font-space-grotesk",
+  display: "swap",
 });
 
-const inter = Inter({
+const dmSans = DM_Sans({
   subsets: ["latin"],
-  variable: "--font-inter",
+  variable: "--font-dm-sans",
+  display: "swap",
 });
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
   variable: "--font-jetbrains-mono",
+  display: "swap",
 });
 
 const michroma = Michroma({
   subsets: ["latin"],
   weight: "400",
   variable: "--font-michroma",
+  display: "swap",
 });
 
 export const metadata: Metadata = {
   title: "DevPilot AI — Build. Prepare. Get Hired.",
   description:
-    "Your Career Copilot for Engineering Success. Build skills, analyse your profile, practise interviews and track your placement readiness — all in one place.",
+    "Build your skills, strengthen your engineering portfolio, master interviews and track your placement readiness — all in one intelligent workspace.",
   openGraph: {
     title: "DevPilot AI — Build. Prepare. Get Hired.",
     description:
-      "Evidence-verified engineering career diagnostics across resumes, GitHub repositories, mock interviews, LeetCode AST complexity, and placement readiness.",
+      "Evidence-verified resume diagnostics, GitHub portfolio analysis, mock interviews, LeetCode AST complexity coaching, and placement tracking.",
     type: "website",
   },
 };
 
-export default function RootLayout({
-  children,
-}: Readonly<{ children: React.ReactNode }>) {
+export const viewport: Viewport = {
+  themeColor: "#09090B",
+  width: "device-width",
+  initialScale: 1,
+};
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html
       lang="en"
-      className={`${spaceGrotesk.variable} ${inter.variable} ${jetbrainsMono.variable} ${michroma.variable} dark`}
+      className={`dark ${spaceGrotesk.variable} ${dmSans.variable} ${jetbrainsMono.variable} ${michroma.variable}`}
     >
       <body className="min-h-[100dvh] bg-canvas font-sans text-ink-primary antialiased">
         <a
           href="#main-content"
-          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[70] focus:rounded-control focus:bg-emerald-brand focus:px-3 focus:py-2 focus:text-xs focus:font-semibold focus:text-[#090D12]"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-control focus:bg-coral focus:px-3 focus:py-2 focus:text-xs focus:font-semibold focus:text-white"
         >
-          Skip to content
+          Skip to main content
         </a>
         <MotionConfig reducedMotion="user">
           <DevPilotProvider>{children}</DevPilotProvider>

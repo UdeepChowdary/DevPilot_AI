@@ -27,7 +27,7 @@ export function StageFunnelBar({
           barWidth: 14,
           data: items.map((i) => ({
             value: i.value,
-            itemStyle: { color: i.color || "#42D6A4", borderRadius: [0, 4, 4, 0] },
+            itemStyle: { color: i.color || "#E06D53", borderRadius: [0, 4, 4, 0] },
           })),
         },
       ],

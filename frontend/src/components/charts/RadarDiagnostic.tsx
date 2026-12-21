@@ -26,9 +26,9 @@ export function RadarDiagnostic({
         value: benchmarkValues,
         name: benchmarkName,
         symbol: "none",
-        itemStyle: { color: "#62A8FF" },
-        lineStyle: { color: "#62A8FF", width: 1.5, type: "dashed" },
-        areaStyle: { color: "rgba(98, 168, 255, 0.06)" },
+        itemStyle: { color: "#7DD3FC" },
+        lineStyle: { color: "#7DD3FC", width: 1.5, type: "dashed" },
+        areaStyle: { color: "rgba(125, 211, 252, 0.06)" },
       });
     }
     seriesData.push({
@@ -36,9 +36,9 @@ export function RadarDiagnostic({
       name: candidateName,
       symbol: "circle",
       symbolSize: 5,
-      itemStyle: { color: "#42D6A4" },
-      lineStyle: { color: "#42D6A4", width: 2.2 },
-      areaStyle: { color: "rgba(66, 214, 164, 0.14)" },
+      itemStyle: { color: "#E06D53" },
+      lineStyle: { color: "#E06D53", width: 2.0 },
+      areaStyle: { color: "rgba(224, 109, 83, 0.12)" },
     });
 
     return {
@@ -47,9 +47,9 @@ export function RadarDiagnostic({
         ? {
             bottom: 0,
             textStyle: {
-              color: "#9BA9B8",
+              color: "#A1A1AA",
               fontSize: 11,
-              fontFamily: "Inter, sans-serif",
+              fontFamily: "DM Sans, system-ui, sans-serif",
             },
             itemWidth: 14,
             itemHeight: 8,

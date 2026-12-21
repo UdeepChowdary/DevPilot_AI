@@ -165,7 +165,7 @@ export default function AuthPage() {
         <div className="mt-5 border-t border-line pt-4 text-center">
           <Link
             href="/app/dashboard"
-            className="inline-flex items-center gap-1.5 font-mono text-xs text-ink-muted transition-colors hover:text-emerald-brand"
+            className="inline-flex min-h-[36px] items-center gap-1.5 font-mono text-xs text-ink-muted transition-colors hover:text-sage"
           >
             Continue in Offline Guest Mode
             <ArrowRight className="h-3.5 w-3.5" />

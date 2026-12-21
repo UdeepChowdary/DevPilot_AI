@@ -26,7 +26,7 @@ export function TabsBar({
   return (
     <div
       className={cn(
-        "flex items-center gap-1 overflow-x-auto border-b border-line",
+        "no-scrollbar flex items-center gap-1 overflow-x-auto border-b border-line",
         className
       )}
       role="tablist"

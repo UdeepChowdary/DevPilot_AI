@@ -18,24 +18,24 @@ export function LandingChoreo({ children }: { children: React.ReactNode }) {
     const ctx = gsap.context(() => {
       mm.add("(prefers-reduced-motion: no-preference)", () => {
         gsap.from("[data-hero-stagger]", {
-          y: 18,
+          y: 14,
           opacity: 0,
-          duration: 0.55,
-          stagger: 0.08,
+          duration: 0.42,
+          stagger: 0.06,
           ease: "power3.out",
-          clearProps: "transform",
+          clearProps: "transform,opacity",
         });
 
         gsap.utils.toArray<HTMLElement>("[data-scroll-band]").forEach((band) => {
           gsap.from(band, {
-            y: 22,
+            y: 16,
             opacity: 0,
-            duration: 0.5,
+            duration: 0.36,
             ease: "power2.out",
-            clearProps: "transform",
+            clearProps: "transform,opacity",
             scrollTrigger: {
               trigger: band,
-              start: "top 84%",
+              start: "top 92%",
               once: true,
             },
           });

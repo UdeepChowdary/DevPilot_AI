@@ -4,6 +4,7 @@ import React, { useEffect, useRef } from "react";
 import * as echarts from "echarts";
 import type { EChartsCoreOption } from "echarts";
 import { DEVPILOT_THEME_NAME, ensureDevPilotEchartsTheme } from "@/components/charts/echartsTheme";
+import { cn } from "@/lib/cn";
 
 export function EChartWrapper({
   option,
@@ -42,5 +43,5 @@ export function EChartWrapper({
     }
   }, [option]);
 
-  return <div ref={containerRef} style={{ height }} className={className} />;
+  return <div ref={containerRef} style={{ height }} className={cn("w-full", className)} />;
 }

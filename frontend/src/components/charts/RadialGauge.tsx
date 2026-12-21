@@ -14,7 +14,7 @@ export function RadialGauge({
   height?: number;
 }) {
   const clamped = Math.max(0, Math.min(100, Math.round(value)));
-  const color = clamped >= 80 ? "#35D399" : clamped >= 55 ? "#F5B84B" : "#F07178";
+  const color = clamped >= 80 ? "#22C55E" : clamped >= 55 ? "#F59E0B" : "#EF4444";
 
   const option = useMemo<EChartsCoreOption>(
     () => ({
@@ -34,7 +34,7 @@ export function RadialGauge({
           },
           axisLine: {
             roundCap: true,
-            lineStyle: { width: 9, color: [[1, "#1C2734"]] },
+            lineStyle: { width: 9, color: [[1, "#1D1D24"]] },
           },
           pointer: { show: false },
           axisTick: { show: false },
@@ -45,7 +45,7 @@ export function RadialGauge({
             offsetCenter: [0, "34%"],
             fontSize: 10,
             fontFamily: "JetBrains Mono, monospace",
-            color: "#647487",
+            color: "#71717A",
           },
           detail: {
             valueAnimation: true,
@@ -53,7 +53,7 @@ export function RadialGauge({
             fontSize: 34,
             fontWeight: 600,
             fontFamily: "JetBrains Mono, monospace",
-            color: "#F4F7FA",
+            color: "#FAFAFA",
             formatter: "{value}",
           },
           data: [{ value: clamped, name: label }],
