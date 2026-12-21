@@ -8,6 +8,8 @@
 
 No mandatory accounts. No required API keys. Every module includes a clearly labelled 1-click **Demo Mode** so anyone can explore the full experience immediately.
 
+**Live App:** [https://dev-pilot3-ai.vercel.app](https://dev-pilot3-ai.vercel.app)
+
 ```powershell
 # Backend (FastAPI, Python 3.10+)
 pip install -r backend/requirements.txt
