@@ -52,3 +52,11 @@ DevPilot_*.md
 # Isolated worktrees & SDD scratch
 .worktrees/
 .superpowers/
+
+# Next.js v4 frontend & backend local artifacts
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/.env*.local
+backend/.env
+backend/__pycache__/

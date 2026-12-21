@@ -3,13 +3,31 @@ Keyword Extractor — extracts and compares keywords using RAKE + spaCy + compre
 No model training required. Fully offline with smart token preservation.
 """
 
+import os
 import re
 import nltk
 from rake_nltk import Rake
 
-nltk.download("stopwords", quiet=True)
-nltk.download("punkt", quiet=True)
-nltk.download("punkt_tab", quiet=True)
+
+def _ensure_nltk_data() -> None:
+    tmp_dir = os.environ.get("NLTK_DATA") or (
+        "/tmp/nltk_data" if os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME") else None
+    )
+    if tmp_dir:
+        try:
+            os.makedirs(tmp_dir, exist_ok=True)
+            if tmp_dir not in nltk.data.path:
+                nltk.data.path.insert(0, tmp_dir)
+        except OSError:
+            tmp_dir = None
+    for pkg in ("stopwords", "punkt", "punkt_tab"):
+        try:
+            nltk.download(pkg, download_dir=tmp_dir, quiet=True)
+        except Exception:
+            pass
+
+
+_ensure_nltk_data()
 
 # Try loading spaCy model; fall back gracefully if not installed
 try:

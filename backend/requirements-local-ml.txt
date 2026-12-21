@@ -1,0 +1,7 @@
+# Optional Local ML Dependencies (NOT installed on Vercel serverless)
+# Install alongside backend/requirements.txt for local / Docker T5 bullet enhancement:
+#   pip install -r backend/requirements.txt -r backend/requirements-local-ml.txt
+
+transformers>=4.40.0
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch>=2.2.0

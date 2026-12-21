@@ -244,6 +244,58 @@ def ask(prompt: str, api_key: Optional[str] = None) -> Optional[str]:
         return None
 
 
+def transcribe_audio(
+    audio_bytes: bytes,
+    mime_type: str = "audio/webm",
+    api_key: Optional[str] = None,
+) -> Optional[str]:
+    """
+    Transcribe spoken interview audio bytes using Gemini 2.0 Flash.
+    Accepts webm/opus, wav, mp3, or mp4 audio payloads and redacts API keys on errors.
+    Raises ValueError if no Gemini API key is available or audio payload is empty.
+    """
+    if not audio_bytes:
+        raise ValueError("Audio payload is empty.")
+
+    key = get_active_gemini_key(api_key)
+    if not key:
+        raise ValueError("GEMINI_API_KEY not found. Please provide a valid Gemini API key for audio transcription.")
+
+    clean_mime = (mime_type or "audio/webm").split(";", 1)[0].strip().lower()
+    if clean_mime not in {"audio/webm", "audio/wav", "audio/x-wav", "audio/mpeg", "audio/mp3", "audio/mp4", "audio/ogg"}:
+        clean_mime = "audio/webm"
+
+    try:
+        sdk_type, client = _get_client(key)
+        prompt = (
+            "Please transcribe this candidate's spoken interview answer accurately into English text. "
+            "Return only the transcription without commentary."
+        )
+        if sdk_type == "new":
+            from google.genai import types
+            part = types.Part.from_bytes(data=audio_bytes, mime_type=clean_mime)
+            response = client.models.generate_content(
+                model="gemini-2.0-flash",
+                contents=[prompt, part],
+            )
+            text = (response.text or "").strip()
+        else:
+            response = client.generate_content([
+                prompt,
+                {"mime_type": clean_mime, "data": audio_bytes},
+            ])
+            text = (response.text or "").strip()
+
+        return text or None
+    except ValueError:
+        raise
+    except Exception as e:
+        err_msg = str(e).replace(key, "[REDACTED_API_KEY]")
+        err_msg = re.sub(r"key=[A-Za-z0-9_\-]+", "key=[REDACTED]", err_msg)
+        logger.error("Gemini audio transcription failed: %s", err_msg)
+        return None
+
+
 def ask_json(prompt: str, api_key: Optional[str] = None) -> Any:
     """
     Send a prompt expecting a JSON response.
