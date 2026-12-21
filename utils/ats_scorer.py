@@ -3,15 +3,31 @@ ATS Scorer — scores a resume using TF-IDF, cosine similarity, action verbs, qu
 No model training required. Fully offline with sklearn + NLTK.
 """
 
+import os
 import re
 import nltk
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
-# Download NLTK data on first use (silent)
-nltk.download("stopwords", quiet=True)
-nltk.download("punkt", quiet=True)
-nltk.download("punkt_tab", quiet=True)
+# Serverless-safe NLTK bootstrap (uses /tmp/nltk_data on read-only runtimes)
+def _ensure_nltk_data() -> None:
+    tmp_dir = os.environ.get("NLTK_DATA") or (
+        "/tmp/nltk_data" if os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME") else None
+    )
+    if tmp_dir:
+        try:
+            os.makedirs(tmp_dir, exist_ok=True)
+            if tmp_dir not in nltk.data.path:
+                nltk.data.path.insert(0, tmp_dir)
+        except OSError:
+            tmp_dir = None
+    for pkg in ("stopwords", "punkt", "punkt_tab"):
+        try:
+            nltk.download(pkg, download_dir=tmp_dir, quiet=True)
+        except Exception:
+            pass
+
+_ensure_nltk_data()
 
 from nltk.corpus import stopwords
 from utils.constants import ACTION_VERBS, WEAK_VERBS

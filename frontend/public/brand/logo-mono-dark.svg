@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 120" fill="none">
+  <g transform="translate(8, 17) scale(0.44)">
+    <polygon points="70,0 153,0 315,135.5 231,135.5" fill="#09090B" />
+    <polygon points="0,82 85,82 149,135.5 66,135.5" fill="#09090B" />
+    <polygon points="149,135.5 231,135.5 165,193 93,193" fill="#09090B" />
+  </g>
+  <text x="172" y="76" font-family="'Michroma', 'Space Grotesk', sans-serif" font-size="42" letter-spacing="1.5" fill="#09090B">DevPilot AI</text>
+</svg>

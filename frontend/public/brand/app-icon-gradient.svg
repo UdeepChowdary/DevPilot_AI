@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="dpIconGrad" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E06D53" />
+      <stop offset="100%" stop-color="#C83214" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#dpIconGrad)" />
+  <g transform="translate(98, 159) scale(1)">
+    <polygon points="70,0 153,0 315,135.5 231,135.5" fill="#FFFFFF" />
+    <polygon points="0,82 85,82 149,135.5 66,135.5" fill="#FFFFFF" />
+    <polygon points="149,135.5 231,135.5 165,193 93,193" fill="#FFFFFF" />
+  </g>
+</svg>
