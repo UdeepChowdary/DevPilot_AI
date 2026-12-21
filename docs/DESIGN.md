@@ -1,83 +1,42 @@
-# DevPilot AI v4.0.0 — Design System & Brand Spec
+# Design System: DevPilot AI v4.0.0
 
-**Official Direction:** **Obsidian Engineering Console**
-**Brand Tagline:** `Build. Prepare. Get Hired.`
-**Hero Headline:** `Your Career Copilot for Engineering Success.`
-**Supporting Copy:** `Build skills, analyse your profile, practise interviews and track your placement readiness — all in one place.`
-**Applies to:** `frontend/` (Next.js App Router + React 19 + TypeScript + Tailwind CSS + Framer Motion + GSAP on `/` + Apache ECharts)
+## 1. Visual Theme & Atmosphere
+**Monochrome Graphite × Brushed Coral — High-Contrast Editorial Precision.** A calm dark Zinc/Graphite workspace (zero green wash, zero neon glows) featuring crisp **`#FAFAFA` primary CTAs** and a restrained, warm **Brushed Coral (`#E06D53`)** micro-accent. Inspired by Linear × Vercel × Resend.
 
----
+- **Density:** Airy editorial launch on `/` (4/10); Focused Cockpit inside `/app/*` (7/10).
+- **Variance:** Asymmetric bento & monumental hero on `/` (8/10); distinct layouts per module.
+- **Motion:** Restrained spring-damped transitions (5/10), strictly respecting `prefers-reduced-motion`.
+- **Brand Tagline:** `BUILD. PREPARE. GET HIRED.`
 
-## 1. Brand Identity & Logo Assets
+## 2. Color Palette & Roles
+- **Graphite Canvas (`#09090B`)** — Primary viewport background. Never pure `#000000`.
+- **Sidebar Surface (`#0D0D11`)** — Collapsible navigation rail and alternating bands.
+- **Card Surface (`#121216`)** — Primary panels, tables, and bento frames.
+- **Elevated Surface (`#1A1A21`)** — Hover rows, tooltips, active pills, secondary buttons.
+- **Code / Inset Well (`#0B0B0E` / `#08080A`)** — Input wells, AST editor, document pane.
+- **Structural Borders:** Subtle `#1D1D24` | Default `#272730` | Strong `#3A3A47`.
+- **Primary CTAs:** Crisp off-white **`#FAFAFA`** with `#09090B` ink (hover `#E4E4E7`). Zero loud glows.
+- **Micro-Accent — Brushed Coral (`#E06D53`)** — Logo middle wing & `AI` wordmark, eyebrow hairline/dot, active tab indicator, delicate `1px` `horizon-edge`, and candidate radar trace. Hover `#EA7E66`.
+- **Supporting Neutrals & Sky:** Ice `#E4E4E7` | Benchmark Sky `#7DD3FC` (sparingly for reference traces).
+- **Typography Colors:** Primary `#FAFAFA` | Secondary `#A1A1AA` | Muted `#71717A`.
+- **Semantic Status:** Strong `#22C55E` | Warning `#F59E0B` | Critical `#EF4444`.
 
-The exact original 3-polygon geometric forward-arrow symbol (`viewBox="0 0 315 193"`) is preserved identically across every logo variation:
+## 3. Typography Rules
+- **Display & Headings (`Space Grotesk`):** Monumental hero (`clamp(2.65rem, 6.4vw, 5.25rem)`, `-0.04em` tracking) and crisp section titles.
+- **Body & UI (`DM Sans`):** High-legibility UI prose (zero `Inter`).
+- **Metrics & Code (`JetBrains Mono`, `tabular-nums`):** Scores, dates, commit counts, AST Big-O outputs.
+- **Wordmark (`Michroma`, weight `400`):** Exact original 3-polygon forward-arrow symbol (`viewBox="0 0 315 193"`) with Signal Coral middle wing + **`DevPilot AI`**.
 
-- Upper swept wing: `70,0 153,0 315,135.5 231,135.5`
-- Middle-left wing: `0,82 85,82 149,135.5 66,135.5`
-- Bottom swept wing: `149,135.5 231,135.5 165,193 93,193`
+## 4. Key Component & Web Platform Patterns
+- **Native `<dialog>` modal** (`ByokModal.tsx`) with `showModal()`, `closedby="any"` (+ light-dismiss pointer fallback), `overscroll-behavior: contain`, and `Esc`/focus return.
+- **`oklab`-blended skeletal loaders** (`ModuleLoadingSkeleton`) respecting `prefers-reduced-motion` and `forced-colors`.
+- **Responsive `@container` stacked tables** with sticky headers and `role="region"` keyboard scroll wrappers.
+- **Sleek `.no-scrollbar` tab strips**, native `<details>` FAQ accordions, `accent-color`, `::selection`, `:user-invalid`, and `resize-y` textareas.
 
-Wordmark: **`DevPilot AI`** using `Michroma` (`weight: 400`, letter-spacing `0.05em–0.06em`) with emerald `#42D6A4` emphasis on `AI`.
-
-Assets under `frontend/public/brand/` and `frontend/src/`:
-- `logo-primary.svg`, `logo-dark.svg`, `logo-light.svg`
-- `logo-mono-white.svg`, `logo-mono-dark.svg`
-- `symbol.svg`, `symbol-dark.svg`
-- `app-icon.svg`, `app-icon-gradient.svg`
-- `frontend/src/app/icon.svg` (App Router favicon)
-- `frontend/src/components/brand/DevPilotLogo.tsx` (`DevPilotSymbol` + `DevPilotLogo`)
-
----
-
-## 2. Official Color Tokens
-
-| Token | CSS Variable | Hex | Role |
-| --- | --- | --- | --- |
-| Background | `--bg-background` | `#090D12` | Viewport / page canvas |
-| Sidebar | `--bg-sidebar` | `#0D131B` | Persistent collapsible navigation sidebar & section bands |
-| Surface | `--bg-surface` | `#121A24` | Cards, panels, console chrome |
-| Elevated Surface | `--bg-elevated` | `#192431` | Hover states, active pills, secondary buttons |
-| Inset / Code Well | `--bg-inset` / `--bg-code` | `#0B1017` | Input wells, editor panes |
-| Border Subtle | `--border-subtle` | `#1C2734` | Dividers, gauge track |
-| Border | `--border-default` | `#263442` | Card, sidebar, and input hairlines |
-| Border Strong | `--border-strong` | `#36495C` | Focused borders, modal outlines |
-| Primary Emerald | `--accent-emerald` | `#42D6A4` | Primary CTA, active nav indicator, brand `AI` |
-| Secondary Blue | `--accent-blue` | `#62A8FF` | Secondary interaction, benchmark traces, ML mode |
-| Primary Text | `--text-primary` | `#F4F7FA` | Headings, active labels, scores |
-| Secondary Text | `--text-secondary` | `#9BA9B8` | Body copy, descriptions, nav labels |
-| Muted Text | `--text-muted` | `#647487` | Captions, placeholders, axis ticks |
-| Success | `--color-success` | `#35D399` | Strong / passing signals |
-| Warning | `--color-warning` | `#F5B84B` | Moderate / attention signals |
-| Danger | `--color-danger` | `#F07178` | Critical gaps / anti-patterns |
-
----
-
-## 3. Typography
-
-Loaded via `next/font/google` in `frontend/src/app/layout.tsx`:
-
-- **Display / Headings:** `Space Grotesk` (`--font-space-grotesk`)
-- **Body / UI:** `Inter` (`--font-inter`)
-- **Code / Metrics / Scores:** `JetBrains Mono` (`--font-jetbrains-mono`, `tabular-nums`)
-- **Wordmark:** `Michroma` (`--font-michroma`, weight `400`)
-
----
-
-## 4. Spacing, Geometry & Motion
-
-- **Spacing:** Consistent `4px` base grid.
-- **Border Radius:** Panels `10px`, Controls `6px`, Badges `4px`.
-- **Charts:** Apache ECharts theme `devpilot-obsidian` (`echartsTheme.ts`) — zero Plotly.
-- **Motion:** `MotionConfig reducedMotion="user"`, Framer Motion shared-element active tabs (`layoutId`) and subtle entrance fades; GSAP strictly scoped to `/` (`LandingChoreo.tsx`).
-
----
-
-## 5. Route Architecture
-
-- `/` — Public marketing landing page (`Get Started`, `Explore Features`, interactive specimen, 5-module overview, how it works, architecture/privacy, FAQ, CTA, footer — zero fake testimonials/stats)
-- `/auth` — Firebase Auth Sign In / Sign Up / Reset + Offline Guest Mode
-- `/app/dashboard` — Unified Engineering Readiness Score, 4-pillar radar, 4-week sprint strategy, milestones, Application Pipeline (Kanban + Table, `#pipeline` anchor), executive PDF dossier export
-- `/app/resume` — PDF/DOCX/TXT upload, JD alignment, proven-vs-claimed skill matrix, split-pane bullet diff audit, parsed section inspector, PDF report
-- `/app/github` — Profile & deep repo inspection (tests, CI, manifests, README depth, exact `Link`-header commits), recruiter coach, markdown & PDF export
-- `/app/interview` — Distraction-free interview room with live elapsed timer, mic status pill, 24-bar `AudioWaveform`, `webm/opus` transcription, rubric progress, adaptive follow-up probe, PDF report
-- `/app/leetcode` — GraphQL contest/recency telemetry, 8-pillar radar, sub-pattern grid, adaptive roadmap, Python AST complexity editor (`solution.py`), PDF report
-- `/app/settings` — Browser-only Gemini BYOK & GitHub PAT (`sessionStorage`), Firebase Auth/Sync status, live `GET /api/v1/health` backend diagnostics, local session reset
+## 5. Landing Page (`/`) Structure
+1. Sticky translucent Graphite header + Coral **`Get Started`** button.
+2. Monumental left-aligned headline (`Your Career Copilot for Engineering Success.`) + asymmetric copy/CTA row + full-width `horizon-edge` 4-tab interactive console stage.
+3. Asymmetric **12-column Engineering Bento** showcasing all 5 modules distinctly (Resume diff, Repo hygiene matrix, Audio waveform strip, Line-numbered Python AST editor, Full-width ERS Radar Preview).
+4. Hairline *Typical AI tool vs DevPilot AI* contrast table.
+5. Border-top 3-step workflow row + 4/8 split `<details>` FAQ.
+6. `horizon-edge` closing launch CTA band + minimal footer.

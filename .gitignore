@@ -58,5 +58,7 @@ frontend/node_modules/
 frontend/.next/
 frontend/out/
 frontend/.env*.local
+frontend/next-env.d.ts
+frontend/tsconfig.tsbuildinfo
 backend/.env
 backend/__pycache__/
