@@ -31,7 +31,7 @@ export function LandingPreviewCard() {
             Unified ERS Radar Preview
           </div>
           <div className="mt-1 flex items-baseline gap-1.5">
-            <span className="font-mono text-2xl font-semibold text-emerald-brand tabular-nums">
+            <span className="font-mono text-2xl font-semibold text-sage tabular-nums">
               {active.ers}
             </span>
             <span className="font-mono text-xs text-ink-subtle">/100</span>
@@ -43,9 +43,9 @@ export function LandingPreviewCard() {
               key={key}
               type="button"
               onClick={() => setPreset(key)}
-              className={`rounded px-2.5 py-1 font-mono text-[10px] transition-colors ${
+              className={`rounded-badge px-2.5 py-1 font-mono text-[10px] transition-colors ${
                 preset === key
-                  ? "bg-elevated text-emerald-brand"
+                  ? "bg-elevated text-sage"
                   : "text-ink-subtle hover:text-ink-primary"
               }`}
             >
