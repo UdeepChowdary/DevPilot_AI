@@ -409,6 +409,15 @@ export default function GitHubAnalyzerPage() {
                 <p className="mt-4 border-t border-line-subtle pt-3 text-xs leading-relaxed text-ink-muted">
                   {saved.audit.verdict}
                 </p>
+                <div className="mt-3 rounded-control border border-line-subtle bg-surface/60 px-3 py-2 text-[11px] leading-relaxed text-ink-subtle">
+                  <span className="font-mono uppercase tracking-[0.06em] text-ink-muted">
+                    Public Visibility Note ·{" "}
+                  </span>
+                  This score reflects <span className="text-ink-primary">observable public repos only</span>{" "}
+                  ({saved.audit.repo_audits.length} audited). Work inside private company or academic
+                  repositories isn&apos;t visible here — a lower public score does not mean weaker
+                  engineering impact.
+                </div>
               </div>
 
               <div>
