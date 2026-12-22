@@ -345,3 +345,38 @@ class TestDashboardEndpoints:
         )
         assert pdf_resp.status_code == 200
         assert pdf_resp.content.startswith(b"%PDF")
+
+
+class TestSecurityAndRateLimit:
+    def test_security_headers_present_on_api_responses(self):
+        resp = client.get("/api/v1/dashboard/defaults")
+        assert resp.status_code == 200
+        assert resp.headers.get("x-content-type-options") == "nosniff"
+        assert resp.headers.get("referrer-policy") == "strict-origin-when-cross-origin"
+        assert resp.headers.get("cache-control") == "no-store"
+
+    def test_rate_limit_blocks_excess_requests_with_cors(self):
+        import backend.main as main_mod
+
+        with main_mod._RATE_LOCK:
+            main_mod._REQUEST_LOG.clear()
+        with patch.object(main_mod, "_RATE_LIMIT_GENERAL", 2):
+            r1 = client.get("/api/v1/dashboard/defaults", headers={"X-Forwarded-For": "203.0.113.10"})
+            r2 = client.get("/api/v1/dashboard/defaults", headers={"X-Forwarded-For": "203.0.113.10"})
+            r3 = client.get(
+                "/api/v1/dashboard/defaults",
+                headers={
+                    "X-Forwarded-For": "203.0.113.10",
+                    "Origin": "http://localhost:3000",
+                },
+            )
+            health = client.get("/api/v1/health", headers={"X-Forwarded-For": "203.0.113.10"})
+        with main_mod._RATE_LOCK:
+            main_mod._REQUEST_LOG.clear()
+
+        assert r1.status_code == 200
+        assert r2.status_code == 200
+        assert r3.status_code == 429
+        assert r3.headers.get("retry-after") == "60"
+        assert r3.headers.get("access-control-allow-origin") == "http://localhost:3000"
+        assert health.status_code == 200

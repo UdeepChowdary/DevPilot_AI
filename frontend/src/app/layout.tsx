@@ -29,15 +29,63 @@ const michroma = Michroma({
   display: "swap",
 });
 
+const SITE_URL =
+  process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/+$/, "") ||
+  "https://dev-pilot3-ai.vercel.app";
+
 export const metadata: Metadata = {
-  title: "DevPilot AI — Build. Prepare. Get Hired.",
+  metadataBase: new URL(SITE_URL),
+  title: {
+    default: "DevPilot AI — Build. Prepare. Get Hired.",
+    template: "%s | DevPilot AI",
+  },
   description:
-    "Build your skills, strengthen your engineering portfolio, master interviews and track your placement readiness — all in one intelligent workspace.",
+    "Open-source engineering career readiness platform: evidence-verified resume ATS scoring, deep GitHub portfolio audits, mock interviews, LeetCode Python AST complexity analysis, and placement tracking.",
+  keywords: [
+    "DevPilot AI",
+    "resume ATS analyzer",
+    "GitHub portfolio analyzer",
+    "LeetCode coach",
+    "Python AST complexity analyzer",
+    "AI mock interview",
+    "engineering placement readiness",
+    "open source developer tools",
+  ],
+  alternates: {
+    canonical: "/",
+  },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-image-preview": "large",
+      "max-snippet": -1,
+    },
+  },
   openGraph: {
     title: "DevPilot AI — Build. Prepare. Get Hired.",
     description:
       "Evidence-verified resume diagnostics, GitHub portfolio analysis, mock interviews, LeetCode AST complexity coaching, and placement tracking.",
+    url: SITE_URL,
+    siteName: "DevPilot AI",
     type: "website",
+    images: [
+      {
+        url: "/og-image.png",
+        width: 1440,
+        height: 900,
+        alt: "DevPilot AI v4.0.0 — Engineering Career Readiness Platform",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "DevPilot AI — Build. Prepare. Get Hired.",
+    description:
+      "Open-source resume ATS, GitHub repo audit, LeetCode Python AST analyzer, mock interview, and placement readiness platform.",
+    images: ["/og-image.png"],
   },
 };
 
