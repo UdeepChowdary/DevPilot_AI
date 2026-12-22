@@ -98,11 +98,28 @@ const FOCUS_OPTIONS = [
 ];
 
 const FILLER_REGEX = /\b(um|uh|like|basically|actually|sort of|kind of|you know)\b/gi;
+const INTERVIEW_DRAFT_KEY = "devpilot_interview_draft_v1";
+
+interface InterviewDraft {
+  role: string;
+  companyStyle: string;
+  focus: string;
+  numQ: number;
+  engine: "hf" | "gemini";
+  contextText: string;
+  phase: "setup" | "active" | "summary";
+  questions: InterviewQuestion[];
+  qIdx: number;
+  answers: Record<number, string>;
+  evals: Record<number, InterviewEvaluation>;
+  followUps: Record<number, FollowUpProbe | null>;
+  session: InterviewSession | null;
+}
 
 export default function MockInterviewPage() {
   const { modules, setModuleData, geminiKey, setByokModalOpen } = useDevPilot();
   const cachedResume = modules.resume as { filename?: string; resume_text?: string } | null;
-  const savedInterview = modules.interview as { session?: InterviewSession } | null;
+  const savedInterview = modules.interview as { session?: InterviewSession; _isDemo?: boolean } | null;
 
   // Setup state
   const [role, setRole] = useState(ROLES[0]);
@@ -119,6 +136,7 @@ export default function MockInterviewPage() {
   const [phase, setPhase] = useState<"setup" | "active" | "summary">(
     savedInterview?.session ? "summary" : "setup"
   );
+  const [draftHydrated, setDraftHydrated] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
 
   useEffect(() => {
@@ -165,6 +183,84 @@ export default function MockInterviewPage() {
     const fillers = trimmed ? (trimmed.match(FILLER_REGEX) || []).length : 0;
     return { words, fillers };
   }, [currAnswer]);
+
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(INTERVIEW_DRAFT_KEY);
+      if (raw) {
+        const draft = JSON.parse(raw) as Partial<InterviewDraft>;
+        if (draft.role) setRole(draft.role);
+        if (draft.companyStyle) setCompanyStyle(draft.companyStyle);
+        if (draft.focus) setFocus(draft.focus);
+        if (typeof draft.numQ === "number") setNumQ(draft.numQ);
+        if (draft.engine === "hf" || draft.engine === "gemini") setEngine(draft.engine);
+        if (typeof draft.contextText === "string") setContextText(draft.contextText);
+        if (Array.isArray(draft.questions) && draft.questions.length > 0) {
+          setQuestions(draft.questions);
+        }
+        if (typeof draft.qIdx === "number") setQIdx(draft.qIdx);
+        if (draft.answers && typeof draft.answers === "object") setAnswers(draft.answers);
+        if (draft.evals && typeof draft.evals === "object") setEvals(draft.evals);
+        if (draft.followUps && typeof draft.followUps === "object") setFollowUps(draft.followUps);
+        if (draft.session) setSession(draft.session);
+        if (draft.phase === "active" && Array.isArray(draft.questions) && draft.questions.length > 0) {
+          setPhase("active");
+        } else if (draft.phase === "summary" && draft.session) {
+          setPhase("summary");
+        }
+      }
+    } catch {
+      // ignore storage errors
+    } finally {
+      setDraftHydrated(true);
+    }
+  }, []);
+
+  // Persist non-demo interview room state so a stray reload never wipes background, question, answer, or score.
+  useEffect(() => {
+    if (!draftHydrated) return;
+    const isDemoSession = Boolean(
+      (session as (InterviewSession & { _isDemo?: boolean }) | null)?._isDemo ||
+        savedInterview?._isDemo
+    );
+    if (isDemoSession && phase === "summary") return;
+    try {
+      const draft: InterviewDraft = {
+        role,
+        companyStyle,
+        focus,
+        numQ,
+        engine,
+        contextText,
+        phase,
+        questions,
+        qIdx,
+        answers,
+        evals,
+        followUps,
+        session: isDemoSession ? null : session,
+      };
+      sessionStorage.setItem(INTERVIEW_DRAFT_KEY, JSON.stringify(draft));
+    } catch {
+      // ignore storage errors
+    }
+  }, [
+    draftHydrated,
+    role,
+    companyStyle,
+    focus,
+    numQ,
+    engine,
+    contextText,
+    phase,
+    questions,
+    qIdx,
+    answers,
+    evals,
+    followUps,
+    session,
+    savedInterview?._isDemo,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -420,11 +516,14 @@ export default function MockInterviewPage() {
         offlineLabel="text answers & expectation-matched rubric grading"
         geminiUpgradeLabel="spoken audio transcription & richer feedback"
         geminiRequired
-        isDemoActive={Boolean((savedInterview?.session as (InterviewSession & { _isDemo?: boolean }) | undefined)?._isDemo && phase === "summary")}
+        isDemoActive={Boolean(
+          savedInterview?._isDemo ||
+            ((session as (InterviewSession & { _isDemo?: boolean }) | null)?._isDemo && phase === "summary")
+        )}
         onLoadDemo={() => {
           setError(null);
           setSession(DEMO_INTERVIEW_SESSION);
-          setModuleData("interview", { session: DEMO_INTERVIEW_SESSION });
+          setModuleData("interview", { session: DEMO_INTERVIEW_SESSION, _isDemo: true });
           setPhase("summary");
         }}
         onExitDemo={() => {
