@@ -380,3 +380,87 @@ class TestSecurityAndRateLimit:
         assert r3.headers.get("retry-after") == "60"
         assert r3.headers.get("access-control-allow-origin") == "http://localhost:3000"
         assert health.status_code == 200
+
+
+class TestFeedbackFixesV402:
+    def test_ast_sorted_in_for_iterable_is_not_sorting_inside_loop(self):
+        from utils.leetcode_coach import analyze_python_ast_complexity
+
+        code_iterable = (
+            "def f(nums):\n"
+            "    total = 0\n"
+            "    for x in sorted(nums):\n"
+            "        total += x\n"
+            "    return total\n"
+        )
+        res = analyze_python_ast_complexity(code_iterable)
+        assert res is not None
+        assert res["time_complexity"] == "O(N log N)"
+        assert res["detected_pattern"] != "Sorting Inside Loop"
+        assert res["is_optimal"] is True
+        assert not any("Sorting inside a loop" in a for a in res["anti_patterns"])
+
+    def test_ast_sorted_inside_list_comprehension_iterable(self):
+        from utils.leetcode_coach import analyze_python_ast_complexity
+
+        res = analyze_python_ast_complexity("def f(nums):\n    return [x * 2 for x in sorted(nums)]\n")
+        assert res is not None
+        assert res["time_complexity"] == "O(N log N)"
+        assert res["detected_pattern"] != "Sorting Inside Loop"
+
+    def test_ast_sorted_inside_loop_body_still_flagged(self):
+        from utils.leetcode_coach import analyze_python_ast_complexity
+
+        code_body = (
+            "def f(nums):\n"
+            "    for i in range(len(nums)):\n"
+            "        _ = sorted(nums)\n"
+        )
+        res = analyze_python_ast_complexity(code_body)
+        assert res is not None
+        assert res["time_complexity"] == "O(N^2 log N)"
+        assert res["detected_pattern"] == "Sorting Inside Loop"
+        assert res["is_optimal"] is False
+
+    def test_github_unauthenticated_cache_avoids_duplicate_fetch(self):
+        import backend.routers.github as gh_router
+
+        with gh_router._GH_CACHE_LOCK:
+            gh_router._GH_CACHE.clear()
+
+        fake_data = {
+            "profile": {"login": "octocat"},
+            "repos": [],
+            "language_bytes": {},
+            "stats": {},
+        }
+        fake_audit = {
+            "total_score": 70,
+            "grade": "B",
+            "verdict": "Solid",
+            "dimensions": {},
+            "red_flags": [],
+            "green_flags": [],
+            "action_checklist": [],
+            "repo_audits": [],
+        }
+
+        with patch("backend.routers.github.fetch_complete_github_data", return_value=fake_data) as mock_fetch, \
+             patch("backend.routers.github.audit_github_profile", return_value=fake_audit), \
+             patch("backend.routers.github.generate_markdown_report", return_value="# report"):
+            r1 = client.post("/api/v1/github/analyze", json={"username": "octocat", "max_deep_repos": 5})
+            r2 = client.post("/api/v1/github/analyze", json={"username": "OctoCat", "max_deep_repos": 5})
+            # Requests supplying a user PAT bypass the shared public cache
+            r3 = client.post(
+                "/api/v1/github/analyze",
+                json={"username": "octocat", "max_deep_repos": 5},
+                headers={"X-GitHub-Token": "ghp_test_token"},
+            )
+
+        with gh_router._GH_CACHE_LOCK:
+            gh_router._GH_CACHE.clear()
+
+        assert r1.status_code == 200
+        assert r2.status_code == 200
+        assert r3.status_code == 200
+        assert mock_fetch.call_count == 2

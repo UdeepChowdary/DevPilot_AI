@@ -4,6 +4,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import { onAuthStateChanged, signOut, type User } from "firebase/auth";
 import { getFirebaseAuth } from "@/lib/firebase";
 import { apiRequest } from "@/lib/api";
+import { computeUnifiedErs, type UnifiedErsResult } from "@/lib/ers";
 
 export interface AppModuleState {
   resume: Record<string, unknown> | null;
@@ -31,17 +32,12 @@ export interface DevPilotStoreValue {
   setCommandOpen: (v: boolean) => void;
   byokModalOpen: boolean;
   setByokModalOpen: (v: boolean) => void;
-  ersSummary: {
-    score: number | null;
-    grade: string | null;
-    sprintLabel: string;
-    nextAction: string;
-    testedCount: number;
-  };
+  ersSummary: UnifiedErsResult;
 }
 
 const GEMINI_STORAGE_KEY = "devpilot_byok_gemini_key";
 const GH_STORAGE_KEY = "devpilot_github_pat";
+const MODULES_SESSION_KEY = "devpilot_modules_session_v1";
 
 const EMPTY_MODULES: AppModuleState = {
   resume: null,
@@ -175,13 +171,21 @@ export function DevPilotProvider({ children }: { children: React.ReactNode }) {
   const [commandOpen, setCommandOpen] = useState(false);
   const [byokModalOpen, setByokModalOpen] = useState(false);
 
-  // Restore browser-only BYOK keys (never sent anywhere except explicit API headers)
+  // Restore browser-only BYOK keys + non-demo session module data so reloads don't wipe guest work
   useEffect(() => {
     try {
       const savedGemini = sessionStorage.getItem(GEMINI_STORAGE_KEY) || "";
       const savedGh = sessionStorage.getItem(GH_STORAGE_KEY) || "";
       setGeminiKeyState(savedGemini);
       setGithubTokenState(savedGh);
+
+      const rawModules = sessionStorage.getItem(MODULES_SESSION_KEY);
+      if (rawModules) {
+        const parsed = JSON.parse(rawModules) as Partial<AppModuleState>;
+        if (parsed && typeof parsed === "object") {
+          setModules((prev) => ({ ...prev, ...normalizeHydratedModules(parsed) }));
+        }
+      }
     } catch {
       // ignore storage errors
     }
@@ -251,7 +255,23 @@ export function DevPilotProvider({ children }: { children: React.ReactNode }) {
 
   const setModuleData = useCallback(
     (mod: keyof AppModuleState, data: Record<string, unknown> | null) => {
-      setModules((prev) => ({ ...prev, [mod]: data }));
+      setModules((prev) => {
+        const next = { ...prev, [mod]: data };
+        // Persist non-demo module results in sessionStorage so a reload doesn't wipe real work.
+        try {
+          const persistable: AppModuleState = { ...EMPTY_MODULES };
+          (Object.keys(next) as Array<keyof AppModuleState>).forEach((k) => {
+            const val = next[k];
+            if (val && !val._isDemo) {
+              persistable[k] = val;
+            }
+          });
+          sessionStorage.setItem(MODULES_SESSION_KEY, JSON.stringify(persistable));
+        } catch {
+          // ignore quota or privacy-mode storage errors
+        }
+        return next;
+      });
       // Never overwrite real cloud Firestore data with illustrative Demo Mode payloads
       if (user && data && !data._isDemo) {
         void (async () => {
@@ -282,53 +302,17 @@ export function DevPilotProvider({ children }: { children: React.ReactNode }) {
     setSyncStatus("offline");
   }, []);
 
-  // Derive live ERS readout for collapsible telemetry rail (strictly real scores)
-  const ersSummary = useMemo(() => {
-    const placementReadiness = (modules.placement as Record<string, unknown> | null)?.readiness as
-      | Record<string, unknown>
-      | undefined;
-    const explicitScore = extractNumeric(placementReadiness, "composite_score");
-    const explicitGrade =
-      typeof placementReadiness?.grade === "string" ? placementReadiness.grade : null;
-
-    const resumeScore = extractNumeric(modules.resume, "ats", "total");
-    const githubScore = extractNumeric(modules.github, "audit", "total_score");
-    const interviewScore = extractNumeric(modules.interview, "session", "total_score");
-    const leetcodeScore = extractNumeric(modules.leetcode, "audit", "total_score");
-
-    const scores = [
-      { label: "Resume", val: resumeScore },
-      { label: "GitHub", val: githubScore },
-      { label: "Interview", val: interviewScore },
-      { label: "LeetCode", val: leetcodeScore },
-    ];
-    const tested = scores.filter((s) => s.val !== null);
-    const testedCount = tested.length;
-
-    const score =
-      explicitScore !== null
-        ? explicitScore
-        : testedCount > 0
-          ? Math.round(tested.reduce((acc, s) => acc + (s.val || 0), 0) / testedCount)
-          : null;
-
-    const lowest = tested.length
-      ? [...tested].sort((a, b) => (a.val || 0) - (b.val || 0))[0]
-      : null;
-    const firstUntested = scores.find((s) => s.val === null);
-
-    return {
-      score,
-      grade: explicitGrade,
-      sprintLabel: testedCount === 4 ? "ALL PILLARS LIVE" : `${testedCount}/4 DIAGNOSTICS`,
-      nextAction: firstUntested
-        ? `Run ${firstUntested.label} scan`
-        : lowest
-          ? `Lift ${lowest.label} (${lowest.val})`
-          : "Run first diagnostic",
-      testedCount,
-    };
-  }, [modules]);
+  // Derive live ERS readout for collapsible telemetry rail & top bar (single source of truth, zero fake baselines)
+  const ersSummary = useMemo(
+    () =>
+      computeUnifiedErs({
+        resume: extractNumeric(modules.resume, "ats", "total"),
+        github: extractNumeric(modules.github, "audit", "total_score"),
+        interview: extractNumeric(modules.interview, "session", "total_score"),
+        leetcode: extractNumeric(modules.leetcode, "audit", "total_score"),
+      }),
+    [modules.resume, modules.github, modules.interview, modules.leetcode]
+  );
 
   const value = useMemo<DevPilotStoreValue>(
     () => ({

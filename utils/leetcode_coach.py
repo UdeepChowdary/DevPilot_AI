@@ -616,11 +616,24 @@ class _PythonComplexityVisitor(ast.NodeVisitor):
         self.generic_visit(node)
         self.loop_depth -= 1
 
+    def _visit_for_loop(self, node: ast.For | ast.AsyncFor) -> None:
+        # Python evaluates `node.iter` (e.g. `sorted(nums)`) ONCE before entering the loop body.
+        self.visit(node.iter)
+        self.visit(node.target)
+        self.loop_depth += 1
+        if self.loop_depth > self.max_loop_depth:
+            self.max_loop_depth = self.loop_depth
+        for stmt in node.body:
+            self.visit(stmt)
+        for stmt in node.orelse:
+            self.visit(stmt)
+        self.loop_depth -= 1
+
     def visit_For(self, node: ast.For) -> None:
-        self._enter_loop(node)
+        self._visit_for_loop(node)
 
     def visit_AsyncFor(self, node: ast.AsyncFor) -> None:
-        self._enter_loop(node)
+        self._visit_for_loop(node)
 
     def visit_While(self, node: ast.While) -> None:
         # Check for two-pointer condition e.g. left < right / l <= r
@@ -644,16 +657,31 @@ class _PythonComplexityVisitor(ast.NodeVisitor):
         self._enter_loop(node)
 
     def _visit_comprehension(self, node: ast.AST, generators: List[ast.comprehension]) -> None:
-        depth_added = max(len(generators), 1)
-        self.loop_depth += depth_added
-        if self.loop_depth > self.max_loop_depth:
-            self.max_loop_depth = self.loop_depth
+        base_depth = self.loop_depth
+        for idx, gen in enumerate(generators):
+            # Each generator's iterable is evaluated at the enclosing loop depth (depth + idx).
+            self.loop_depth = base_depth + idx
+            self.visit(gen.iter)
+            self.visit(gen.target)
+            self.loop_depth = base_depth + idx + 1
+            if self.loop_depth > self.max_loop_depth:
+                self.max_loop_depth = self.loop_depth
+            for if_expr in gen.ifs:
+                self.visit(if_expr)
         if isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp)):
             self.has_linear_container = True
             if isinstance(getattr(node, "elt", None), ast.ListComp):
                 self.has_2d_container = True
-        self.generic_visit(node)
-        self.loop_depth -= depth_added
+        elt = getattr(node, "elt", None)
+        if elt is not None:
+            self.visit(elt)
+        key = getattr(node, "key", None)
+        if key is not None:
+            self.visit(key)
+        value = getattr(node, "value", None)
+        if value is not None:
+            self.visit(value)
+        self.loop_depth = base_depth
 
     def visit_ListComp(self, node: ast.ListComp) -> None:
         self._visit_comprehension(node, node.generators)

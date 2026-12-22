@@ -12,6 +12,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { useDevPilot } from "@/lib/store";
+import { computeUnifiedErs } from "@/lib/ers";
 import { apiDownloadBlob, apiRequest } from "@/lib/api";
 import { MotionSection } from "@/components/motion/MotionSection";
 import { Panel } from "@/components/ui/Panel";
@@ -186,6 +187,7 @@ export default function PlacementDashboardPage() {
   );
 
   const effScores = presetScores || liveScores;
+  const displayErs = useMemo(() => computeUnifiedErs(effScores), [effScores]);
 
   // Compute real ERS from backend whenever scores or target tier change
   useEffect(() => {
@@ -499,26 +501,55 @@ export default function PlacementDashboardPage() {
               <div className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink-subtle">
                 Engineering Readiness Score
               </div>
-              <RadialGauge value={readiness.composite_score} label="ERS / 100" height={195} />
-              <div className="space-y-1.5 text-center">
-                <div className="flex justify-center gap-2">
-                  <StatusBadge
-                    tone={
-                      readiness.composite_score >= 80
-                        ? "strong"
-                        : readiness.composite_score >= 55
-                          ? "warn"
-                          : "critical"
-                    }
-                    dot
-                  >
-                    Grade {readiness.grade}
-                  </StatusBadge>
-                  <StatusBadge tone="neutral">{readiness.tested_count}/4 Tested</StatusBadge>
+              {displayErs.score === null ? (
+                <div className="flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center">
+                  <div className="font-mono text-4xl font-semibold text-ink-subtle">--</div>
+                  <div className="text-sm font-medium text-ink-primary">Not scored yet</div>
+                  <p className="max-w-[26ch] text-xs leading-relaxed text-ink-muted">
+                    No readiness score is invented before your first diagnostic. Run a scan to compute
+                    your real ERS.
+                  </p>
+                  <Link href="/app/resume">
+                    <Button variant="primary" size="sm">
+                      Run Resume Scan
+                      <ArrowUpRight className="h-3.5 w-3.5" />
+                    </Button>
+                  </Link>
                 </div>
-                <div className="text-xs font-medium text-ink-primary">{readiness.grade_label}</div>
-                <div className="text-[11px] text-ink-muted">{readiness.tier_verdict}</div>
-              </div>
+              ) : (
+                <>
+                  <RadialGauge value={displayErs.score} label="ERS / 100" height={195} />
+                  <div className="space-y-1.5 text-center">
+                    <div className="flex flex-wrap justify-center gap-2">
+                      <StatusBadge
+                        tone={
+                          displayErs.score >= 80
+                            ? "strong"
+                            : displayErs.score >= 55
+                              ? "warn"
+                              : "critical"
+                        }
+                        dot
+                      >
+                        Grade {displayErs.grade}
+                      </StatusBadge>
+                      <StatusBadge tone={displayErs.isPartial ? "warn" : "neutral"}>
+                        {displayErs.isPartial
+                          ? `${displayErs.testedCount}/4 Tested · Partial`
+                          : `${displayErs.testedCount}/4 Tested`}
+                      </StatusBadge>
+                    </div>
+                    <div className="text-xs font-medium text-ink-primary">
+                      {displayErs.gradeLabel}
+                    </div>
+                    <div className="text-[11px] text-ink-muted">
+                      {displayErs.isPartial
+                        ? `Mean of ${displayErs.testedCount} completed pillar${displayErs.testedCount === 1 ? "" : "s"} — complete the remaining ${4 - displayErs.testedCount} for a full tier verdict.`
+                        : readiness.tier_verdict}
+                    </div>
+                  </div>
+                </>
+              )}
             </Panel>
 
             <Panel className="p-5 lg:col-span-8">
@@ -532,7 +563,7 @@ export default function PlacementDashboardPage() {
               </div>
               <RadarDiagnostic
                 indicators={pillarList.map(([, p]) => ({ name: p.name, max: 100 }))}
-                candidateValues={pillarList.map(([, p]) => p.score)}
+                candidateValues={pillarList.map(([, p]) => (p.tested ? p.score : 0))}
                 benchmarkValues={pillarList.map(([, p]) => p.benchmark)}
                 candidateName={candidateName}
                 benchmarkName={`${targetTier.split(" ")[0]} Target`}
@@ -550,7 +581,7 @@ export default function PlacementDashboardPage() {
                 value={p.tested ? p.score : null}
                 suffix={p.tested ? "/100" : ""}
                 delta={`Target ${p.benchmark}`}
-                badgeText={p.tested ? p.status : "BASELINE"}
+                badgeText={p.tested ? p.status : "NOT TESTED"}
                 benchmark={p.benchmark}
                 footer={
                   <Link
