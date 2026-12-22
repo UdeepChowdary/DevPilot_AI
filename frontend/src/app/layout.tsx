@@ -31,7 +31,7 @@ const michroma = Michroma({
 
 const SITE_URL =
   process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/+$/, "") ||
-  "https://dev-pilot3-ai.vercel.app";
+  "https://www.devpilotai.app";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
