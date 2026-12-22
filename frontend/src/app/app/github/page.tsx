@@ -340,9 +340,33 @@ export default function GitHubAnalyzerPage() {
         </form>
 
         {error && (
-          <div className="mt-3 flex items-center gap-2 rounded-control border border-status-critical/30 bg-status-critical-bg px-3 py-2 text-xs text-status-critical">
-            <AlertCircle className="h-4 w-4 shrink-0" />
-            <span>{error}</span>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-control border border-status-critical/30 bg-status-critical-bg px-3 py-2.5 text-xs text-status-critical">
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+            {/rate.?limit|429|quota/i.test(error) && (
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setByokModalOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-control border border-status-critical/40 bg-canvas/70 px-2.5 py-1 font-mono text-[11px] font-medium text-ink-primary transition-colors hover:border-ink-primary"
+                >
+                  <KeyRound className="h-3 w-3" />
+                  Add Optional PAT
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError(null);
+                    setModuleData("github", DEMO_GITHUB_PAYLOAD);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-control border border-line bg-surface px-2.5 py-1 font-mono text-[11px] font-medium text-ink-primary transition-colors hover:border-line-strong"
+                >
+                  Try Demo
+                </button>
+              </div>
+            )}
           </div>
         )}
       </Panel>
