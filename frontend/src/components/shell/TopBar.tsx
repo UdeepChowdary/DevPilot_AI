@@ -67,6 +67,11 @@ export function TopBar({ onOpenMobileNav }: { onOpenMobileNav: () => void }) {
           <span className="font-semibold text-ink-primary">
             {ersSummary.score !== null ? `${ersSummary.score}` : "—"}
           </span>
+          {ersSummary.isPartial && (
+            <span className="text-[10px] text-ink-subtle">
+              ({ersSummary.testedCount}/4)
+            </span>
+          )}
         </Link>
 
         <button
