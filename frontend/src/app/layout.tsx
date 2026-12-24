@@ -51,9 +51,6 @@ export const metadata: Metadata = {
     "engineering placement readiness",
     "open source developer tools",
   ],
-  alternates: {
-    canonical: "/",
-  },
   robots: {
     index: true,
     follow: true,

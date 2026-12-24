@@ -1,4 +1,29 @@
+import type { Metadata } from "next";
 import Link from "next/link";
+
+export const metadata: Metadata = {
+  alternates: {
+    canonical: "/",
+  },
+};
+
+const SOFTWARE_JSON_LD = {
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  name: "DevPilot AI",
+  url: "https://www.devpilotai.app",
+  applicationCategory: "DeveloperApplication",
+  operatingSystem: "Web",
+  description:
+    "Open-source engineering career readiness platform with evidence-verified resume ATS scoring, deep GitHub portfolio audits, mock interviews, LeetCode Python AST complexity analysis, and placement tracking.",
+  offers: {
+    "@type": "Offer",
+    price: "0",
+    priceCurrency: "USD",
+  },
+  codeRepository: "https://github.com/UdeepChowdary/DevPilot_AI",
+  license: "https://opensource.org/licenses/MIT",
+};
 import { ArrowRight, ArrowUpRight, Check, ChevronDown, Minus, Star, Terminal } from "lucide-react";
 import { LandingChoreo } from "@/components/motion/LandingChoreo";
 import { LandingHeroSpecimen } from "@/components/shell/LandingHeroSpecimen";
@@ -84,6 +109,10 @@ const WAVE_BARS = [24, 48, 72, 40, 88, 64, 96, 54, 78, 36, 82, 60, 44, 92, 68, 3
 export default function LandingPage() {
   return (
     <LandingChoreo>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(SOFTWARE_JSON_LD) }}
+      />
       <div className="min-h-[100dvh] bg-canvas text-ink-primary">
         {/* Sticky Graphite Header */}
         <header className="sticky top-0 z-30 border-b border-line bg-canvas/85 backdrop-blur-md">
