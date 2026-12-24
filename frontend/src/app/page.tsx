@@ -700,10 +700,10 @@ export default function LandingPage() {
               </a>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-6 font-mono text-[11px]">
-              <Link href="/app/resume" className="transition-colors hover:text-coral">Resume</Link>
-              <Link href="/app/github" className="transition-colors hover:text-coral">GitHub</Link>
-              <Link href="/app/interview" className="transition-colors hover:text-coral">Interview</Link>
-              <Link href="/app/leetcode" className="transition-colors hover:text-coral">LeetCode</Link>
+              <Link href="/features/resume-analyzer" className="transition-colors hover:text-coral">Resume Analyzer</Link>
+              <Link href="/features/github-analyzer" className="transition-colors hover:text-coral">GitHub Analyzer</Link>
+              <Link href="/features/leetcode-analyzer" className="transition-colors hover:text-coral">LeetCode Analyzer</Link>
+              <Link href="/features/mock-interview" className="transition-colors hover:text-coral">Mock Interview</Link>
               <Link href="/app/dashboard" className="transition-colors hover:text-coral">Dashboard</Link>
               <Link href="/app/settings" className="transition-colors hover:text-coral">Settings</Link>
             </div>
