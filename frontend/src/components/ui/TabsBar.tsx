@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useRef } from "react";
 import { motion } from "framer-motion";
 import { cn } from "@/lib/cn";
 
@@ -23,6 +23,21 @@ export function TabsBar({
   layoutPrefix?: string;
   className?: string;
 }) {
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  const onKeyDown = (event: React.KeyboardEvent, index: number) => {
+    let next: number | null = null;
+    if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
+    else if (event.key === "ArrowLeft")
+      next = (index - 1 + tabs.length) % tabs.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = tabs.length - 1;
+    if (next === null) return;
+    event.preventDefault();
+    onChange(tabs[next].id);
+    tabRefs.current[next]?.focus();
+  };
+
   return (
     <div
       className={cn(
@@ -31,17 +46,22 @@ export function TabsBar({
       )}
       role="tablist"
     >
-      {tabs.map((tab) => {
+      {tabs.map((tab, index) => {
         const active = tab.id === activeId;
         return (
           <button
             key={tab.id}
+            ref={(el) => {
+              tabRefs.current[index] = el;
+            }}
             role="tab"
             type="button"
             aria-selected={active}
+            tabIndex={active ? 0 : -1}
             onClick={() => onChange(tab.id)}
+            onKeyDown={(event) => onKeyDown(event, index)}
             className={cn(
-              "relative whitespace-nowrap px-3.5 py-2.5 text-sm font-medium transition-colors",
+              "relative whitespace-nowrap px-3.5 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral/55",
               active ? "text-ink-primary" : "text-ink-muted hover:text-ink-primary"
             )}
           >
