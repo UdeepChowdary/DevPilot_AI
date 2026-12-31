@@ -84,6 +84,9 @@ export const metadata: Metadata = {
       "Open-source resume ATS, GitHub repo audit, LeetCode Python AST analyzer, mock interview, and placement readiness platform.",
     images: ["/og-image.png"],
   },
+  other: {
+    "google-adsense-account": "ca-pub-3829994930743650",
+  },
 };
 
 export const viewport: Viewport = {
@@ -98,6 +101,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       lang="en"
       className={`dark ${spaceGrotesk.variable} ${dmSans.variable} ${jetbrainsMono.variable} ${michroma.variable}`}
     >
+      <head>
+        <script
+          async
+          src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-3829994930743650"
+          crossOrigin="anonymous"
+        />
+      </head>
       <body className="min-h-[100dvh] bg-canvas font-sans text-ink-primary antialiased">
         <a
           href="#main-content"
