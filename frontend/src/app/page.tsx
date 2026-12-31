@@ -705,6 +705,7 @@ export default function LandingPage() {
               <Link href="/features/leetcode-analyzer" className="transition-colors hover:text-coral">LeetCode Analyzer</Link>
               <Link href="/features/mock-interview" className="transition-colors hover:text-coral">Mock Interview</Link>
               <Link href="/app/dashboard" className="transition-colors hover:text-coral">Dashboard</Link>
+              <Link href="/privacy" className="transition-colors hover:text-coral">Privacy</Link>
               <Link href="/app/settings" className="transition-colors hover:text-coral">Settings</Link>
             </div>
           </div>

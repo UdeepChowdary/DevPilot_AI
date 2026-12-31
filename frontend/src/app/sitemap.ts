@@ -17,6 +17,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { path: "/app/leetcode", priority: 0.85, changeFrequency: "weekly" },
     { path: "/app/interview", priority: 0.8, changeFrequency: "weekly" },
     { path: "/app/dashboard", priority: 0.85, changeFrequency: "weekly" },
+    { path: "/privacy", priority: 0.3, changeFrequency: "monthly" },
   ];
 
   return routes.map(({ path, priority, changeFrequency }) => ({
