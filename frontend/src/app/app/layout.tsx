@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { TelemetryRail } from "@/components/shell/TelemetryRail";
 import { TopBar } from "@/components/shell/TopBar";
+import { BackendStatusBanner } from "@/components/shell/BackendStatusBanner";
 import { CommandPalette } from "@/components/shell/CommandPalette";
 import { ByokModal } from "@/components/shell/ByokModal";
 import { DevPilotLogo } from "@/components/brand/DevPilotLogo";
@@ -105,6 +106,7 @@ export default function AppShellLayout({ children }: { children: React.ReactNode
       {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar onOpenMobileNav={() => setMobileOpen(true)} />
+        <BackendStatusBanner />
         <main id="main-content" className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
           <div className="mx-auto w-full max-w-[1360px]">{children}</div>
         </main>

@@ -1,10 +1,19 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { onAuthStateChanged, signOut, type User } from "firebase/auth";
 import { getFirebaseAuth } from "@/lib/firebase";
 import { apiRequest } from "@/lib/api";
 import { computeUnifiedErs, type UnifiedErsResult } from "@/lib/ers";
+
+export interface BackendWakeState {
+  status: "waking" | "ready" | "error";
+  elapsedSec: number;
+  showBanner: boolean;
+  dismissed: boolean;
+  retry: () => void;
+  dismiss: () => void;
+}
 
 export interface AppModuleState {
   resume: Record<string, unknown> | null;
@@ -33,11 +42,16 @@ export interface DevPilotStoreValue {
   byokModalOpen: boolean;
   setByokModalOpen: (v: boolean) => void;
   ersSummary: UnifiedErsResult;
+  backendWake: BackendWakeState;
 }
 
 const GEMINI_STORAGE_KEY = "devpilot_byok_gemini_key";
 const GH_STORAGE_KEY = "devpilot_github_pat";
 const MODULES_SESSION_KEY = "devpilot_modules_session_v1";
+const WAKE_GRACE_MS = 2500;
+const WAKE_TIMEOUT_MS = 90000;
+const WAKE_RETRY_DELAY_MS = 2500;
+const WAKE_READY_FLASH_MS = 3000;
 
 const EMPTY_MODULES: AppModuleState = {
   resume: null,
@@ -170,6 +184,107 @@ export function DevPilotProvider({ children }: { children: React.ReactNode }) {
   const [railCollapsed, setRailCollapsed] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [byokModalOpen, setByokModalOpen] = useState(false);
+
+  // Global backend cold-start wake-up ping (starts immediately on any route, persists elapsed across navigation)
+  const [wakeStatus, setWakeStatus] = useState<"waking" | "ready" | "error">("waking");
+  const [wakeElapsedSec, setWakeElapsedSec] = useState(0);
+  const [wakeShowBanner, setWakeShowBanner] = useState(false);
+  const [wakeDismissed, setWakeDismissed] = useState(false);
+  const [wakeAttempt, setWakeAttempt] = useState(0);
+  const wakeShownRef = useRef(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    let activeController: AbortController | null = null;
+    let retryTimer: number | null = null;
+    let hideTimer: number | null = null;
+    const startedAt = Date.now();
+    const deadline = startedAt + WAKE_TIMEOUT_MS;
+
+    wakeShownRef.current = false;
+    setWakeStatus("waking");
+    setWakeElapsedSec(0);
+    setWakeShowBanner(false);
+    setWakeDismissed(false);
+
+    const tickId = window.setInterval(() => {
+      if (cancelled) return;
+      const elapsedMs = Date.now() - startedAt;
+      setWakeElapsedSec(Math.floor(elapsedMs / 1000));
+      if (elapsedMs >= WAKE_GRACE_MS && !wakeShownRef.current) {
+        wakeShownRef.current = true;
+        setWakeShowBanner(true);
+      }
+    }, 250);
+
+    const ping = async () => {
+      if (cancelled) return;
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        window.clearInterval(tickId);
+        setWakeStatus("error");
+        wakeShownRef.current = true;
+        setWakeShowBanner(true);
+        return;
+      }
+
+      const controller = new AbortController();
+      activeController = controller;
+      const abortTimer = window.setTimeout(() => controller.abort(), remaining);
+
+      try {
+        await apiRequest<{ status: string }>("/api/v1/health", {
+          method: "GET",
+          signal: controller.signal,
+        });
+        window.clearTimeout(abortTimer);
+        if (cancelled) return;
+        window.clearInterval(tickId);
+        setWakeElapsedSec(Math.floor((Date.now() - startedAt) / 1000));
+        setWakeStatus("ready");
+        if (wakeShownRef.current) {
+          setWakeShowBanner(true);
+          hideTimer = window.setTimeout(() => {
+            if (!cancelled) setWakeShowBanner(false);
+          }, WAKE_READY_FLASH_MS);
+        } else {
+          setWakeShowBanner(false);
+        }
+      } catch {
+        window.clearTimeout(abortTimer);
+        if (cancelled) return;
+        const leftAfterErr = deadline - Date.now();
+        if (leftAfterErr > WAKE_RETRY_DELAY_MS + 1000) {
+          retryTimer = window.setTimeout(() => {
+            void ping();
+          }, WAKE_RETRY_DELAY_MS);
+        } else {
+          window.clearInterval(tickId);
+          setWakeStatus("error");
+          wakeShownRef.current = true;
+          setWakeShowBanner(true);
+        }
+      }
+    };
+
+    void ping();
+
+    return () => {
+      cancelled = true;
+      activeController?.abort();
+      window.clearInterval(tickId);
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+      if (hideTimer !== null) window.clearTimeout(hideTimer);
+    };
+  }, [wakeAttempt]);
+
+  const retryBackendWake = useCallback(() => {
+    setWakeAttempt((n) => n + 1);
+  }, []);
+
+  const dismissBackendBanner = useCallback(() => {
+    setWakeDismissed(true);
+  }, []);
 
   // Restore browser-only BYOK keys + non-demo session module data so reloads don't wipe guest work
   useEffect(() => {
@@ -314,6 +429,18 @@ export function DevPilotProvider({ children }: { children: React.ReactNode }) {
     [modules.resume, modules.github, modules.interview, modules.leetcode]
   );
 
+  const backendWake = useMemo<BackendWakeState>(
+    () => ({
+      status: wakeStatus,
+      elapsedSec: wakeElapsedSec,
+      showBanner: wakeShowBanner,
+      dismissed: wakeDismissed,
+      retry: retryBackendWake,
+      dismiss: dismissBackendBanner,
+    }),
+    [wakeStatus, wakeElapsedSec, wakeShowBanner, wakeDismissed, retryBackendWake, dismissBackendBanner]
+  );
+
   const value = useMemo<DevPilotStoreValue>(
     () => ({
       modules,
@@ -334,6 +461,7 @@ export function DevPilotProvider({ children }: { children: React.ReactNode }) {
       byokModalOpen,
       setByokModalOpen,
       ersSummary,
+      backendWake,
     }),
     [
       modules,
@@ -351,6 +479,7 @@ export function DevPilotProvider({ children }: { children: React.ReactNode }) {
       commandOpen,
       byokModalOpen,
       ersSummary,
+      backendWake,
     ]
   );
 
